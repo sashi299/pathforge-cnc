@@ -14,7 +14,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from scipy.spatial import cKDTree
-import trimesh
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -44,6 +43,7 @@ class FreeCADCAMProcessor:
         tool_diameter: float = 3.175,       # 1/8 inch / 3.175mm default
         controller: str = "grbl",           # "grbl", "linuxcnc", "mach3", "marlin"
     ) -> Dict[str, Any]:
+        import trimesh
         mesh = trimesh.load(io.BytesIO(stl_bytes), file_type="stl")
         if hasattr(mesh, "dump"):
             mesh = mesh.dump().sum()
