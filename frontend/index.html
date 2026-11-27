@@ -1,0 +1,3459 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PathForge CNC Nesting OS | Industrial CAD/CAM & GRBL Bridge</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Paper.js CDN for Interactive 2D Vector CAD Engine -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/paper.js/0.12.18/paper-full.min.js"></script>
+  <!-- Three.js & OrbitControls & STLLoader for 3D Viewport and Machine Kinematics -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+  <!-- Phosphor Icons -->
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            industrial: {
+              950: '#07090e',
+              900: '#0b0f19',
+              850: '#0f172a',
+              800: '#141e33',
+              700: '#1e293b',
+              600: '#334155',
+            },
+            laser: {
+              cyan: '#00f2fe',
+              blue: '#4facfe',
+              green: '#10b981',
+              amber: '#f59e0b',
+              red: '#ef4444',
+            }
+          },
+          fontFamily: {
+            mono: ['JetBrains Mono', 'Fira Code', 'SFMono-Regular', 'Menlo', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom Industrial Dark Aesthetics */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0b0f19; }
+    ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #334155; }
+    
+    .glow-cyan {
+      box-shadow: 0 0 15px rgba(0, 242, 254, 0.25);
+    }
+    .glow-red {
+      box-shadow: 0 0 20px rgba(239, 68, 68, 0.35);
+    }
+    .hazard-stripe {
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(239, 68, 68, 0.15),
+        rgba(239, 68, 68, 0.15) 10px,
+        rgba(15, 23, 42, 0.6) 10px,
+        rgba(15, 23, 42, 0.6) 20px
+      );
+    }
+    canvas[resize] {
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+
+<body class="bg-industrial-950 text-slate-200 font-sans antialiased h-screen flex flex-col overflow-hidden selection:bg-cyan-500/30 selection:text-cyan-300">
+
+  <!-- =========================================================================
+       TOP TELEMETRY & SYSTEM BAR
+       ========================================================================= -->
+  <header class="bg-industrial-900 border-b border-industrial-700/80 px-5 py-2.5 flex items-center justify-between z-30 shrink-0 shadow-md">
+    <div class="flex items-center space-x-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-600 to-blue-500 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+        <i class="ph-bold ph-crosshair text-slate-950 text-xl"></i>
+      </div>
+      <div>
+        <div class="flex items-center space-x-2">
+          <h1 class="text-sm font-bold tracking-wider text-white uppercase font-mono">PATHFORGE<span class="text-cyan-400">.OS</span></h1>
+          <span class="text-[10px] bg-industrial-800 text-cyan-400 font-mono px-2 py-0.5 rounded border border-cyan-500/30">CNC NESTING SaaS</span>
+        </div>
+        <p class="text-[11px] text-slate-400">Integrated ezdxf &bull; PathForge G-Code Engine &bull; GRBL stream.py</p>
+      </div>
+    </div>
+
+    <!-- Machine & System Telemetry Badges -->
+    <div class="flex items-center space-x-3 text-xs font-mono">
+      <div class="flex items-center space-x-2 bg-industrial-850 px-3 py-1.5 rounded-md border border-industrial-700">
+        <span class="relative flex h-2 w-2">
+          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+        </span>
+        <span class="text-slate-400">API:</span>
+        <span id="badge-api" class="text-emerald-400 font-medium">ONLINE</span>
+      </div>
+
+      <div class="flex items-center space-x-2 bg-industrial-850 px-3 py-1.5 rounded-md border border-industrial-700">
+        <i class="ph-bold ph-cpu text-slate-400"></i>
+        <span class="text-slate-400">WORKER:</span>
+        <span id="badge-worker" class="text-cyan-400">READY</span>
+      </div>
+
+      <div id="safety-top-badge" class="flex items-center space-x-2 bg-industrial-850 px-3 py-1.5 rounded-md border border-industrial-700">
+        <i class="ph-bold ph-shield-check text-emerald-400" id="safety-top-icon"></i>
+        <span class="text-slate-400">SAFETY GATE:</span>
+        <span id="safety-top-status" class="text-emerald-400 font-semibold">CLEAR</span>
+      </div>
+
+      <!-- Demo Presets -->
+      <div class="flex items-center space-x-1 pl-2 border-l border-industrial-700">
+        <button onclick="loadDemoClean()" class="px-2.5 py-1.5 text-[11px] bg-industrial-800 hover:bg-industrial-700 text-slate-300 rounded border border-industrial-600 transition flex items-center gap-1.5">
+          <i class="ph-bold ph-check text-emerald-400"></i> Fit Demo
+        </button>
+        <button onclick="loadDemoOverfill()" class="px-2.5 py-1.5 text-[11px] bg-industrial-800 hover:bg-rose-950/40 hover:border-rose-500/50 text-slate-300 rounded border border-industrial-600 transition flex items-center gap-1.5">
+          <i class="ph-bold ph-warning text-rose-400"></i> Rejection Demo
+        </button>
+        <button id="top-btn-ganesh" onclick="loadAndCarve3DGanesh()" class="px-2.5 py-1.5 text-[11px] bg-gradient-to-r from-amber-600/40 to-yellow-600/40 hover:from-amber-600/60 hover:to-yellow-600/60 text-amber-300 rounded border border-amber-500/60 transition flex items-center gap-1.5 font-bold shadow-sm shadow-amber-500/20">
+          <i class="ph-bold ph-sparkle text-amber-400"></i> 3D Ganesh Carve
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =========================================================================
+       MAIN 3-COLUMN WORKSPACE
+       ========================================================================= -->
+  <main class="flex-1 flex overflow-hidden">
+
+    <!-- ---------------------------------------------------------------------
+         LEFT PANEL: SHEET & CAM SETUP + PARTS INVENTORY
+         --------------------------------------------------------------------- -->
+    <aside class="w-80 bg-industrial-900 border-r border-industrial-700/80 flex flex-col shrink-0 overflow-y-auto">
+      <div class="p-4 space-y-5">
+        
+        <!-- Sheet Stock Dimensions -->
+        <section class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 font-mono flex items-center gap-1.5">
+              <i class="ph-bold ph-bounding-box"></i> Stock Material Sheet
+            </h2>
+            <span class="text-[10px] text-slate-400 font-mono">G21 (mm)</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 text-xs font-mono">
+            <div>
+              <label class="text-[11px] text-slate-400 block mb-1">Width (X mm)</label>
+              <input type="number" id="sheet-width" value="600" min="50" step="10" 
+                     class="w-full bg-industrial-950 border border-industrial-700 rounded px-2 py-1.5 text-white focus:border-cyan-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-400 block mb-1">Height (Y mm)</label>
+              <input type="number" id="sheet-height" value="400" min="50" step="10" 
+                     class="w-full bg-industrial-950 border border-industrial-700 rounded px-2 py-1.5 text-white focus:border-cyan-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-400 block mb-1">Thick (Z mm)</label>
+              <input type="number" id="sheet-thickness" value="6.0" min="0.5" step="0.5" 
+                     class="w-full bg-industrial-950 border border-industrial-700 rounded px-2 py-1.5 text-white focus:border-cyan-500 focus:outline-none" />
+            </div>
+            <div class="col-span-3">
+              <label class="text-[11px] text-slate-400 block mb-1">Sheet Margin Offset (mm)</label>
+              <input type="number" id="sheet-margin" value="10" min="0" step="1" 
+                     class="w-full bg-industrial-950 border border-industrial-700 rounded px-2.5 py-1.5 text-white focus:border-cyan-500 focus:outline-none" />
+            </div>
+          </div>
+        </section>
+
+        <!-- CAM & Kerf Parameters -->
+        <section class="space-y-3 pt-2 border-t border-industrial-800">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 font-mono flex items-center gap-1.5">
+            <i class="ph-bold ph-gear-six"></i> CAM & 3D Tool Parameters
+          </h2>
+          <div class="grid grid-cols-3 gap-2 text-xs font-mono">
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Feed (mm/m)</label>
+              <input type="number" id="cam-feed" value="1200" step="50"
+                     class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white focus:border-cyan-500 focus:outline-none text-[11px]" />
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Tool Kerf</label>
+              <input type="number" id="cam-kerf" value="1.0" step="0.1"
+                     class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white focus:border-cyan-500 focus:outline-none text-[11px]" />
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Pass Step (Z)</label>
+              <input type="number" id="cam-pass-depth" value="2.0" step="0.5"
+                     class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white focus:border-cyan-500 focus:outline-none text-[11px]" />
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Spacing</label>
+              <input type="number" id="cam-spacing" value="5.0" step="0.5"
+                     class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white focus:border-cyan-500 focus:outline-none text-[11px]" />
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Dwell (s)</label>
+              <input type="number" id="cam-dwell" value="0.5" step="0.1"
+                     class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white focus:border-cyan-500 focus:outline-none text-[11px]" />
+            </div>
+            <div>
+              <label class="text-[10px] text-slate-400 block mb-1">Retract Z</label>
+              <input type="number" id="cam-retract-z" value="5.0" step="1.0"
+                     class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white focus:border-cyan-500 focus:outline-none text-[11px]" />
+            </div>
+          </div>
+        </section>
+
+        <!-- Parts Manager -->
+        <section class="space-y-3 pt-2 border-t border-industrial-800">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400 font-mono flex items-center gap-1.5">
+              <i class="ph-bold ph-shapes"></i> Parts Inventory
+            </h2>
+            <span id="parts-total-count" class="text-[10px] bg-industrial-800 text-slate-300 font-mono px-2 py-0.5 rounded">0 Parts</span>
+          </div>
+
+          <!-- =========================================================================
+               TRUE 3D SURFACE RELIEF CARVING (ZERO 2D FLATTENING - DIRECT 3D CNC)
+               ========================================================================= -->
+          <div class="p-3 bg-gradient-to-b from-amber-950/40 via-industrial-850 to-industrial-900 rounded-lg border border-amber-500/40 space-y-2.5 shadow-lg">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5 text-amber-400 font-bold text-xs uppercase font-mono tracking-wide">
+                <i class="ph-bold ph-sparkle text-amber-400 text-sm"></i> True 3D Relief Carving
+              </div>
+              <span class="text-[9px] bg-amber-950 text-amber-300 border border-amber-500/40 px-1.5 py-0.5 rounded font-mono font-semibold">3-AXIS XYZ</span>
+            </div>
+
+            <p class="text-[10px] text-slate-300 leading-snug">
+              Direct 3-Axis CNC carving for 3D idols (Lord Ganesh), sculptures & reliefs. <span class="text-amber-300 font-semibold">Zero 2D flattening!</span>
+            </p>
+
+            <!-- Load Bundled 3D Ganesh Idol Button -->
+            <button type="button" id="btn-load-ganesh-3d" onclick="loadAndCarve3DGanesh()" class="w-full bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-bold py-2 px-3 rounded shadow-md shadow-amber-500/20 font-mono text-[11px] uppercase tracking-wider transition flex items-center justify-center gap-1.5">
+              <i class="ph-bold ph-cube text-base"></i> 🌟 Load 3D Ganesh & Carve
+            </button>
+
+            <!-- Custom 3D STL Upload -->
+            <div class="pt-0.5 flex gap-1.5">
+              <input type="file" id="stl-3d-relief-input" accept=".stl" class="hidden" onchange="handle3DReliefCustomUpload(event)" />
+              <button type="button" onclick="document.getElementById('stl-3d-relief-input').click()" class="flex-1 bg-industrial-900 hover:bg-amber-950/50 text-amber-300 border border-amber-500/30 hover:border-amber-400 py-1.5 px-2 rounded text-[10px] font-mono transition flex items-center justify-center gap-1">
+                <i class="ph-bold ph-upload-simple"></i> Custom 3D STL
+              </button>
+              <input type="file" id="stl-file-input" accept=".stl" class="hidden" onchange="handleSTLUpload(event)" />
+              <button type="button" onclick="document.getElementById('stl-file-input').click()" class="bg-industrial-900 hover:bg-industrial-800 text-slate-400 border border-industrial-700 py-1.5 px-2 rounded text-[10px] font-mono transition" title="Extract 2D Flat Outline for Sheet Nesting">
+                <i class="ph-bold ph-scissors"></i> 2D Flat
+              </button>
+            </div>
+
+            <!-- Relief Parameters Grid -->
+            <div class="grid grid-cols-2 gap-2 pt-1 text-[10px] font-mono text-slate-400">
+              <div>
+                <label class="block text-[9px] mb-0.5 text-slate-400">Width (mm)</label>
+                <input type="number" id="relief-target-width" value="100" min="20" max="500" class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white text-[10px] focus:border-amber-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-[9px] mb-0.5 text-slate-400">Stepover (mm)</label>
+                <input type="number" id="relief-stepover" value="1.5" min="0.5" max="5.0" step="0.5" class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white text-[10px] focus:border-amber-500 focus:outline-none" />
+              </div>
+            </div>
+
+            <!-- FreeCAD CAM Advanced Settings -->
+            <div class="pt-1.5 border-t border-industrial-800 space-y-1.5 text-[10px] font-mono text-slate-300">
+              <div class="flex items-center justify-between text-[9px] text-amber-400 font-bold uppercase tracking-wider">
+                <span>FreeCAD CAM Engine</span>
+                <span class="text-slate-500">v1.0 CAM Core</span>
+              </div>
+              <div>
+                <label class="block text-[9px] text-slate-400 mb-0.5">3D Pattern Strategy</label>
+                <select id="relief-strategy" class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white text-[10px] focus:border-amber-500 focus:outline-none">
+                  <option value="zigzag" selected>⚡ ZigZag Raster (FreeCAD Op.Surface)</option>
+                  <option value="waterline">🌊 Waterline (FreeCAD Op.Waterline)</option>
+                  <option value="spiral">🎯 Concentric Spiral (FreeCAD Op.Spiral)</option>
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label class="block text-[9px] text-slate-400 mb-0.5">Tool Cutter</label>
+                  <select id="relief-tool-type" class="w-full bg-industrial-950 border border-industrial-700 rounded px-1 py-1 text-white text-[9px] focus:border-amber-500 focus:outline-none">
+                    <option value="ball_end" selected>🔘 Ball-End Mill</option>
+                    <option value="v_bit_60">🔻 V-Bit 60°</option>
+                    <option value="flat_end">⬜ Flat Endmill</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[9px] text-slate-400 mb-0.5">Controller Post</label>
+                  <select id="relief-controller" class="w-full bg-industrial-950 border border-industrial-700 rounded px-1 py-1 text-white text-[9px] focus:border-amber-500 focus:outline-none">
+                    <option value="grbl" selected>GRBL 1.1</option>
+                    <option value="linuxcnc">LinuxCNC</option>
+                    <option value="mach3">Mach3/4</option>
+                    <option value="marlin">Marlin</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div id="stl-upload-status" class="text-[10px] text-cyan-300 text-center mt-1 hidden"></div>
+            <div id="relief-status-banner" class="text-[10px] text-center hidden p-1.5 rounded font-mono"></div>
+          </div>
+
+          <!-- Add Part Form -->
+          <div class="bg-industrial-850 p-3 rounded border border-industrial-700 space-y-2 text-xs">
+            <div class="flex gap-2">
+              <input type="text" id="new-part-name" placeholder="Part Name" value="Flange Plate"
+                     class="flex-1 bg-industrial-950 border border-industrial-700 rounded px-2 py-1 text-white text-[11px] focus:outline-none" />
+              <select id="new-part-shape" onchange="toggleShapeInputs()"
+                      class="bg-industrial-950 border border-industrial-700 rounded px-2 py-1 text-white text-[11px] focus:outline-none font-mono">
+                <option value="rectangle">Rectangle</option>
+                <option value="circle">Circle</option>
+                <option value="l_shape">L-Bracket</option>
+                <option value="flange">Flange + Hole</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 font-mono">
+              <div id="dim-w-box">
+                <label class="text-[10px] text-slate-400 block">Width (W)</label>
+                <input type="number" id="new-part-w" value="120" class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white text-[11px]" />
+              </div>
+              <div id="dim-h-box">
+                <label class="text-[10px] text-slate-400 block">Height (H)</label>
+                <input type="number" id="new-part-h" value="90" class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white text-[11px]" />
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-400 block">Qty</label>
+                <input type="number" id="new-part-qty" value="3" min="1" class="w-full bg-industrial-950 border border-industrial-700 rounded px-1.5 py-1 text-white text-[11px]" />
+              </div>
+            </div>
+
+            <button onclick="addCustomPart()" class="w-full mt-1 bg-industrial-800 hover:bg-cyan-600 hover:text-white text-cyan-400 border border-cyan-500/40 py-1.5 rounded text-[11px] font-mono tracking-wider transition flex items-center justify-center gap-1.5">
+              <i class="ph-bold ph-plus"></i> Add to Queue
+            </button>
+          </div>
+
+          <!-- Parts List Table -->
+          <div id="parts-list-container" class="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+            <!-- Dynamic parts injected here -->
+          </div>
+        </section>
+
+        <!-- Nesting Action Button -->
+        <div class="pt-2">
+          <button id="btn-run-nesting" onclick="runNestingJob()" class="w-full bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold py-2.5 px-4 rounded shadow-lg shadow-cyan-500/20 font-mono text-xs uppercase tracking-wider transition flex items-center justify-center gap-2">
+            <i class="ph-bold ph-lightning text-base"></i> Run Nesting & Generate G-Code
+          </button>
+        </div>
+
+      </div>
+    </aside>
+
+    <!-- ---------------------------------------------------------------------
+         CENTER PANEL: INTERACTIVE PAPER.JS CAD & THREE.JS 3D VIEWPORT
+         --------------------------------------------------------------------- -->
+    <section class="flex-1 flex flex-col bg-industrial-950 relative overflow-hidden">
+      <!-- Viewport Toolbar -->
+      <div class="absolute top-3 left-3 z-30 flex items-center space-x-2 bg-industrial-900/90 backdrop-blur border border-industrial-700 px-3 py-1.5 rounded-lg shadow-lg font-mono text-xs">
+        <span class="text-slate-400">VIEW:</span>
+        <button onclick="zoomIn()" class="p-1 hover:text-cyan-400 transition" title="Zoom In"><i class="ph-bold ph-magnifying-glass-plus"></i></button>
+        <button onclick="zoomOut()" class="p-1 hover:text-cyan-400 transition" title="Zoom Out"><i class="ph-bold ph-magnifying-glass-minus"></i></button>
+        <button onclick="resetCADView()" class="p-1 hover:text-cyan-400 transition" title="Fit Sheet"><i class="ph-bold ph-arrows-out"></i></button>
+        <div class="h-3 w-px bg-industrial-700"></div>
+        <span id="hud-coords" class="text-cyan-300 text-[11px]">X: 0.0 Y: 0.0 mm</span>
+        <div class="h-3 w-px bg-industrial-700"></div>
+        <span id="hud-zoom" class="text-slate-400 text-[11px]">100%</span>
+
+        <!-- 2D / 3D Mode Switcher -->
+        <div class="flex items-center bg-industrial-950 p-0.5 rounded border border-industrial-700 ml-2">
+          <button type="button" id="btn-mode-2d" onclick="switchViewMode('2d')" class="px-2.5 py-0.5 text-[10px] font-bold rounded bg-cyan-500 text-slate-950 transition flex items-center gap-1 shadow">
+            <i class="ph-bold ph-square"></i> 2D CAD
+          </button>
+          <button type="button" id="btn-mode-3d" onclick="switchViewMode('3d')" class="px-2.5 py-0.5 text-[10px] font-bold rounded text-slate-400 hover:text-white transition flex items-center gap-1">
+            <i class="ph-bold ph-cube"></i> 3D Solid & Sim
+          </button>
+        </div>
+      </div>
+
+      <!-- 3D Simulation Controls Floating HUD (Visible in 3D Mode) -->
+      <div id="sim-hud" class="absolute top-14 left-3 z-20 hidden flex-col space-y-2 bg-industrial-900/95 backdrop-blur border border-cyan-500/40 p-3 rounded-lg shadow-2xl font-mono text-xs w-72">
+        <div class="flex items-center justify-between border-b border-industrial-700 pb-1.5">
+          <div class="flex items-center gap-1.5 text-cyan-400 font-bold text-[11px]">
+            <i class="ph-bold ph-film-strip"></i> 3D MACHINE SIMULATION
+          </div>
+          <span id="sim-status-pill" class="text-[9px] bg-industrial-800 text-slate-400 px-1.5 py-0.5 rounded">READY</span>
+        </div>
+
+        <!-- DRO (Digital Readout) -->
+        <div class="grid grid-cols-3 gap-1 bg-industrial-950 p-2 rounded border border-industrial-800 text-center text-[10px]">
+          <div><span class="text-slate-400 block text-[9px]">X (mm)</span><span id="dro-x" class="text-white font-bold text-xs">0.0</span></div>
+          <div><span class="text-slate-400 block text-[9px]">Y (mm)</span><span id="dro-y" class="text-white font-bold text-xs">0.0</span></div>
+          <div><span class="text-slate-400 block text-[9px]">Z (mm)</span><span id="dro-z" class="text-cyan-400 font-bold text-xs">5.0</span></div>
+        </div>
+
+        <!-- Playback Buttons -->
+        <div class="flex items-center gap-1.5 pt-1">
+          <button type="button" id="btn-sim-play" onclick="toggle3DSimulation()" class="flex-1 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold py-1.5 rounded transition flex items-center justify-center gap-1 text-[11px]">
+            <i class="ph-bold ph-play" id="sim-play-icon"></i> Play Sim
+          </button>
+          <button type="button" onclick="reset3DSimulation()" class="px-2.5 py-1.5 bg-industrial-800 hover:bg-industrial-700 text-slate-300 rounded border border-industrial-700 transition" title="Rewind">
+            <i class="ph-bold ph-arrow-counter-clockwise"></i>
+          </button>
+          <select id="sim-speed" onchange="updateSimSpeed()" class="bg-industrial-950 border border-industrial-700 text-slate-300 rounded px-1.5 py-1.5 text-[10px] focus:outline-none font-mono">
+            <option value="1">1x</option>
+            <option value="2">2x</option>
+            <option value="5" selected>5x</option>
+            <option value="15">15x</option>
+          </select>
+        </div>
+
+        <!-- Progress bar -->
+        <div class="space-y-1 pt-1">
+          <div class="flex justify-between text-[10px] text-slate-400">
+            <span>Cycle Progress:</span>
+            <span id="sim-progress-pct">0%</span>
+          </div>
+          <div class="w-full bg-industrial-950 h-1.5 rounded-full overflow-hidden border border-industrial-800">
+            <div id="sim-progress-bar" class="bg-cyan-400 h-full w-0 transition-all"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Color Legend Overlay -->
+      <div class="absolute bottom-3 left-3 z-20 flex items-center space-x-3 bg-industrial-900/90 backdrop-blur border border-industrial-700 px-3 py-1.5 rounded-lg shadow-lg font-mono text-[10px]">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-sm bg-cyan-400 border border-cyan-300"></span>
+          <span class="text-slate-300">Outer Cut (G1/G2)</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-sm bg-amber-400 border border-amber-300"></span>
+          <span class="text-slate-300">Inner Piercing</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-sm bg-rose-500 border border-rose-400"></span>
+          <span class="text-slate-300">Unplaced / Rejected</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-2.5 h-2.5 rounded-sm border border-dashed border-slate-500"></span>
+          <span class="text-slate-400">Margin Boundary</span>
+        </div>
+      </div>
+
+      <!-- 2D Canvas Container -->
+      <div id="canvas-container" class="w-full h-full relative cursor-crosshair">
+        <canvas id="cad-canvas" resize></canvas>
+      </div>
+
+      <!-- 3D WebGL Canvas Container -->
+      <div id="three-container" class="w-full h-full absolute inset-0 hidden cursor-grab"></div>
+    </section>
+
+    <!-- ---------------------------------------------------------------------
+         RIGHT PANEL: STRICT SAFETY GATE, METRICS & G-CODE EXPORT
+         --------------------------------------------------------------------- -->
+    <aside class="w-96 bg-industrial-900 border-l border-industrial-700/80 flex flex-col shrink-0 overflow-y-auto">
+      <div class="p-4 space-y-4">
+
+        <!-- =================================================================
+             STRICT SAFETY GATE SECTION (CRITICAL REQUIREMENT)
+             ================================================================= -->
+        <section id="safety-gate-card" class="rounded-lg border p-3.5 space-y-3 bg-industrial-850 border-emerald-500/30 transition-all">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <div id="safety-icon-box" class="w-7 h-7 rounded bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                <i id="safety-main-icon" class="ph-bold ph-shield-check text-lg"></i>
+              </div>
+              <div>
+                <h3 class="text-xs font-bold font-mono uppercase tracking-wider text-white">SAFETY GATE INTERLOCK</h3>
+                <span id="safety-status-sub" class="text-[10px] text-emerald-400 font-mono">No rejections pending</span>
+              </div>
+            </div>
+            <span id="safety-pill" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-500/40">
+              UNLOCKED
+            </span>
+          </div>
+
+          <!-- Unplaced Parts Warning Box (Visible when rejections exist) -->
+          <div id="rejection-warning-box" class="hidden space-y-2.5 pt-2 border-t border-rose-500/30">
+            <div class="bg-rose-950/40 border border-rose-500/40 p-2.5 rounded text-xs">
+              <div class="flex items-center gap-1.5 text-rose-400 font-mono font-bold text-[11px] mb-1">
+                <i class="ph-bold ph-warning-octagon text-sm"></i>
+                <span id="rejection-count-headline">2 PARTS REJECTED - EXPORT LOCKED</span>
+              </div>
+              <p class="text-[11px] text-slate-300 leading-relaxed">
+                Parts could not fit on sheet or violated margins. G-Code export and machine streaming are strictly disabled until acknowledged.
+              </p>
+            </div>
+
+            <!-- Rejected Parts Details Table -->
+            <div class="max-h-36 overflow-y-auto space-y-1.5 text-[11px] font-mono">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Rejected Items Breakdown:</div>
+              <div id="unplaced-parts-table" class="space-y-1">
+                <!-- Injected via JavaScript -->
+              </div>
+            </div>
+
+            <!-- Operator Sign-Off Form -->
+            <div class="bg-industrial-950 p-2.5 rounded border border-industrial-700 space-y-2 text-xs">
+              <div class="text-[10px] font-mono text-cyan-400 font-bold uppercase">Required Operator Sign-Off</div>
+              <div>
+                <label class="text-[10px] text-slate-400 block mb-0.5">Operator ID / Callsign</label>
+                <input type="text" id="operator-id" placeholder="e.g. OP-5821 / Chief Machinist" 
+                       class="w-full bg-industrial-900 border border-industrial-700 rounded px-2 py-1 text-white text-xs font-mono focus:border-cyan-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-400 block mb-0.5">Override Justification</label>
+                <input type="text" id="operator-reason" value="Authorized partial sheet production run" 
+                       class="w-full bg-industrial-900 border border-industrial-700 rounded px-2 py-1 text-white text-xs font-mono focus:border-cyan-500 focus:outline-none" />
+              </div>
+              <div class="flex items-center gap-2 pt-1">
+                <input type="checkbox" id="operator-confirm" checked class="rounded bg-industrial-900 border-industrial-700 text-cyan-500 focus:ring-0" />
+                <label for="operator-confirm" class="text-[11px] text-slate-300">I verify omitted parts and approve G-Code generation</label>
+              </div>
+
+              <!-- Acknowledge & Unlock Export Button -->
+              <button id="btn-acknowledge" onclick="acknowledgeRejections()" class="w-full mt-2 bg-gradient-to-r from-rose-600 to-amber-600 hover:from-rose-500 hover:to-amber-500 text-white font-bold py-2 px-3 rounded text-xs font-mono tracking-wider transition flex items-center justify-center gap-1.5 shadow-md">
+                <i class="ph-bold ph-lock-key-open text-base"></i> Acknowledge & Unlock Export
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Telemetry & Utilization -->
+        <section class="bg-industrial-850 p-3.5 rounded-lg border border-industrial-700 space-y-3 font-mono text-xs">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400 text-[11px] uppercase">Sheet Utilization</span>
+            <span id="metric-utilization" class="text-cyan-400 font-bold text-sm">0.0%</span>
+          </div>
+          <div class="w-full bg-industrial-950 rounded-full h-2 overflow-hidden border border-industrial-700">
+            <div id="metric-utilization-bar" class="bg-gradient-to-r from-cyan-500 to-emerald-400 h-full w-0 transition-all duration-500"></div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+            <div class="bg-industrial-950 p-2 rounded border border-industrial-800">
+              <span class="text-slate-400 block text-[10px]">Placed Parts</span>
+              <span id="metric-placed" class="text-white font-bold text-sm">0 / 0</span>
+            </div>
+            <div class="bg-industrial-950 p-2 rounded border border-industrial-800">
+              <span class="text-slate-400 block text-[10px]">Est. Cut Time</span>
+              <span id="metric-time" class="text-white font-bold text-sm">0.0 s</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- G-Code Export & GRBL Stream Controller -->
+        <section class="bg-industrial-850 p-3.5 rounded-lg border border-industrial-700 space-y-3 font-mono text-xs">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+              <i class="ph-bold ph-code"></i> G-Code & Machine Stream
+            </h3>
+            <span id="gcode-badge" class="text-[10px] text-slate-400">READY</span>
+          </div>
+
+          <!-- Download Buttons -->
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-download-gcode" onclick="downloadGCode()" disabled
+                    class="w-full bg-industrial-800 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-emerald-600 hover:text-white text-emerald-400 border border-emerald-500/40 font-bold py-2 px-2.5 rounded text-[11px] transition flex items-center justify-center gap-1.5 shadow">
+              <i class="ph-bold ph-download-simple" id="btn-download-icon"></i> Download .NC
+            </button>
+            <button id="btn-download-dxf" onclick="downloadDXF()" disabled
+                    class="w-full bg-industrial-800 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-cyan-600 hover:text-white text-cyan-400 border border-cyan-500/40 font-bold py-2 px-2.5 rounded text-[11px] transition flex items-center justify-center gap-1.5 shadow">
+              <i class="ph-bold ph-file-arrow-down"></i> Export DXF
+            </button>
+          </div>
+
+          <!-- Live G-Code Preview Terminal -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[10px] text-slate-400">
+              <span>G-Code Output Preview (First 50 Blocks):</span>
+              <button onclick="copyGCodePreview()" class="hover:text-cyan-400 text-[10px] flex items-center gap-1">
+                <i class="ph-bold ph-copy"></i> Copy
+              </button>
+            </div>
+            <pre id="gcode-preview-terminal" class="bg-industrial-950 border border-industrial-700 text-slate-300 p-2.5 rounded text-[10px] font-mono h-36 overflow-y-auto leading-relaxed select-all">
+(--- PathForge CNC Nesting OS ---)
+(Upload parts and run nesting to preview G-Code)
+            </pre>
+          </div>
+
+          <!-- GRBL Streaming Sub-panel -->
+          <div class="pt-2 border-t border-industrial-800 space-y-2">
+            <div class="text-[10px] uppercase text-cyan-400 font-bold flex items-center gap-1">
+              <i class="ph-bold ph-broadcast"></i> GRBL Controller Link (stream.py)
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-[11px]">
+              <input type="text" id="grbl-port" value="COM3" placeholder="Port (e.g. COM3)" 
+                     class="bg-industrial-950 border border-industrial-700 rounded px-2 py-1 text-white text-[11px] focus:outline-none" />
+              <button id="btn-stream-grbl" onclick="streamToGRBL()" disabled
+                      class="bg-industrial-800 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-cyan-500 hover:text-slate-950 text-cyan-400 border border-cyan-500/40 rounded py-1 px-2 font-bold transition flex items-center justify-center gap-1 text-[11px]">
+                <i class="ph-bold ph-play"></i> Stream GRBL
+              </button>
+            </div>
+            <div id="stream-status-log" class="text-[10px] text-slate-400 italic">GRBL driver ready (RX Buffer: 128B)</div>
+          </div>
+
+        </section>
+
+      </div>
+    </aside>
+
+  </main>
+
+  <!-- =========================================================================
+       PAPER.JS CAD LOGIC & APPLICATION STATE CONTROLLER
+       ========================================================================= -->
+  <script>
+    // Global Application State
+    const AppState = {
+      currentJobId: null,
+      jobData: null,
+      parts: [],
+      viewMode: '2d',
+      cad: {
+        zoom: 1.0,
+        panOrigin: null,
+        sheetItem: null,
+        gridItems: [],
+        placedItems: [],
+        unplacedItems: [],
+      },
+      three: {
+        initialized: false,
+        scene: null,
+        camera: null,
+        renderer: null,
+        controls: null,
+        bedGroup: null,
+        partsGroup: null,
+        stockSheetMesh: null,
+        marginLine: null,
+        lights: {
+          ambient: null,
+          hemi: null,
+          sun: null,
+          workLight: null,
+          accent: null,
+        },
+        animId: null,
+        updateCallbacks: [],
+        onBeforeRender: null,
+        cncToThree: function(x, y, z) {
+          const sheetThick = parseFloat(document.getElementById('sheet-thickness')?.value) || 6.0;
+          return new THREE.Vector3(x, (z !== undefined ? z : 0) + sheetThick, y);
+        },
+        threeToCnc: function(x, y, z) {
+          const sheetThick = parseFloat(document.getElementById('sheet-thickness')?.value) || 6.0;
+          if (x && typeof x === 'object' && 'x' in x) {
+            return { x: x.x, y: x.z, z: x.y - sheetThick };
+          }
+          return { x: x, y: z, z: y - sheetThick };
+        },
+        updateDRO: function(x, y, z) {
+          if (x !== undefined && document.getElementById('dro-x')) {
+            document.getElementById('dro-x').innerText = Number(x).toFixed(1);
+          }
+          if (y !== undefined && document.getElementById('dro-y')) {
+            document.getElementById('dro-y').innerText = Number(y).toFixed(1);
+          }
+          if (z !== undefined && document.getElementById('dro-z')) {
+            document.getElementById('dro-z').innerText = Number(z).toFixed(1);
+          }
+        },
+        registerUpdateCallback: function(fn) {
+          if (typeof fn === 'function') {
+            AppState.three.updateCallbacks.push(fn);
+          }
+        }
+      },
+      simulation: {
+        isPlaying: false,
+        speedMultiplier: 5,
+        toolheadGroup: null,
+        tipLight: null,
+        tipMat: null,
+        rapidLineSegments: null,
+        cutLineSegments: null,
+        cutGlowSegments: null,
+        waypoints: [],
+        totalDistance: 0,
+        currentSegmentIndex: 0,
+        segmentT: 0.0,
+        completedDistance: 0,
+        clock: null,
+        currentGCode: null
+      }
+    };
+
+    // Pre-seed sample industrial parts
+    function initSampleParts() {
+      AppState.parts = [
+        { id: 'P1', name: 'Mounting Flange', shape_type: 'flange', width: 130, height: 130, quantity: 2, cut_type: 'outer' },
+        { id: 'P2', name: 'L-Bracket Base', shape_type: 'l_shape', width: 110, height: 90, quantity: 3, cut_type: 'outer' },
+        { id: 'P3', name: 'Control Panel Cover', shape_type: 'rectangle', width: 140, height: 80, quantity: 2, cut_type: 'outer' },
+      ];
+      renderPartsList();
+    }
+
+    // Toggle shape input visibility
+    function toggleShapeInputs() {
+      const shape = document.getElementById('new-part-shape').value;
+      const hBox = document.getElementById('dim-h-box');
+      if (shape === 'circle') {
+        hBox.style.display = 'none';
+        document.querySelector('#dim-w-box label').innerText = 'Diameter (mm)';
+      } else {
+        hBox.style.display = 'block';
+        document.querySelector('#dim-w-box label').innerText = 'Width (W)';
+      }
+    }
+
+    // Add user defined part
+    function addCustomPart() {
+      const name = document.getElementById('new-part-name').value.trim() || 'Custom Part';
+      const shape = document.getElementById('new-part-shape').value;
+      const w = parseFloat(document.getElementById('new-part-w').value) || 100;
+      const h = (shape === 'circle') ? w : (parseFloat(document.getElementById('new-part-h').value) || 100);
+      const qty = parseInt(document.getElementById('new-part-qty').value) || 1;
+
+      const part = {
+        id: `P${Date.now().toString().slice(-4)}`,
+        name: name,
+        shape_type: shape,
+        width: w,
+        height: h,
+        quantity: qty,
+        cut_type: 'outer'
+      };
+
+      AppState.parts.push(part);
+      renderPartsList();
+    }
+
+    function removePart(index) {
+      AppState.parts.splice(index, 1);
+      renderPartsList();
+    }
+
+    function renderPartsList() {
+      const container = document.getElementById('parts-list-container');
+      container.innerHTML = '';
+      let totalQty = 0;
+
+      AppState.parts.forEach((p, idx) => {
+        totalQty += p.quantity;
+        const div = document.createElement('div');
+        div.className = 'flex items-center justify-between p-2 rounded bg-industrial-850 border border-industrial-800 text-xs font-mono';
+        div.innerHTML = `
+          <div>
+            <div class="text-white font-medium flex items-center gap-1.5">
+              <span class="text-cyan-400 text-[10px]">[${p.shape_type.slice(0,4).toUpperCase()}]</span>
+              ${p.name}
+            </div>
+            <div class="text-[10px] text-slate-400">${p.width}x${p.height}mm &bull; Qty: <span class="text-cyan-300 font-bold">${p.quantity}</span></div>
+          </div>
+          <button onclick="removePart(${idx})" class="p-1 text-slate-400 hover:text-rose-400 transition" title="Remove">
+            <i class="ph-bold ph-trash"></i>
+          </button>
+        `;
+        container.appendChild(div);
+      });
+
+      document.getElementById('parts-total-count').innerText = `${totalQty} Units (${AppState.parts.length} Types)`;
+    }
+
+    // Demo Preset 1: Clean fit
+    function loadDemoClean() {
+      document.getElementById('sheet-width').value = "600";
+      document.getElementById('sheet-height').value = "400";
+      document.getElementById('sheet-margin').value = "10";
+      AppState.parts = [
+        { id: 'FL-01', name: 'Flange Joint', shape_type: 'flange', width: 120, height: 120, quantity: 2, cut_type: 'outer' },
+        { id: 'LB-02', name: 'Gusset Plate', shape_type: 'l_shape', width: 130, height: 90, quantity: 2, cut_type: 'outer' },
+        { id: 'RC-03', name: 'Access Hatch', shape_type: 'rectangle', width: 160, height: 100, quantity: 1, cut_type: 'outer' },
+      ];
+      renderPartsList();
+      drawSheetCAD();
+      if (AppState.three && AppState.three.initialized) {
+        buildMachineBed();
+        render3DPartsAndStock(AppState.jobData);
+      }
+    }
+
+    // Demo Preset 2: Overfill to trigger Safety Gate Rejections
+    function loadDemoOverfill() {
+      document.getElementById('sheet-width').value = "500";
+      document.getElementById('sheet-height').value = "300";
+      document.getElementById('sheet-margin').value = "10";
+      AppState.parts = [
+        { id: 'FL-01', name: 'Machined Flange', shape_type: 'flange', width: 120, height: 120, quantity: 3, cut_type: 'outer' },
+        { id: 'LB-02', name: 'Reinforced Angle', shape_type: 'l_shape', width: 140, height: 100, quantity: 3, cut_type: 'outer' },
+        // Oversized part that will definitely be rejected by boundaries!
+        { id: 'OV-99', name: 'Massive Shield (Exceeds Envelope)', shape_type: 'rectangle', width: 580, height: 350, quantity: 1, cut_type: 'outer' },
+      ];
+      renderPartsList();
+      drawSheetCAD();
+      if (AppState.three && AppState.three.initialized) {
+        buildMachineBed();
+        render3DPartsAndStock(AppState.jobData);
+      }
+    }
+
+    // =========================================================================
+    // PAPER.JS 2D VECTOR CAD CANVAS ENGINE
+    // =========================================================================
+    window.onload = function() {
+      paper.setup('cad-canvas');
+      initSampleParts();
+      drawSheetCAD();
+      setupCanvasInteractions();
+      initThreeJS();
+    };
+
+    function drawSheetCAD() {
+      paper.project.clear();
+
+      const sheetW = parseFloat(document.getElementById('sheet-width').value) || 600;
+      const sheetH = parseFloat(document.getElementById('sheet-height').value) || 400;
+      const margin = parseFloat(document.getElementById('sheet-margin').value) || 10;
+
+      const viewCenter = paper.view.center;
+      // Scale sheet to comfortably fill 70% of viewport
+      const scaleX = (paper.view.size.width * 0.7) / (sheetW + 150);
+      const scaleY = (paper.view.size.height * 0.7) / (sheetH + 150);
+      const fitScale = Math.min(scaleX, scaleY, 1.2);
+      
+      const originX = viewCenter.x - (sheetW * fitScale) / 2;
+      const originY = viewCenter.y + (sheetH * fitScale) / 2; // CAD Y-Up inversion
+
+      AppState.cad.scale = fitScale;
+      AppState.cad.originX = originX;
+      AppState.cad.originY = originY;
+
+      // 1. Draw Background Grid
+      const gridStep = 50 * fitScale;
+      for (let x = originX - gridStep*2; x <= originX + sheetW * fitScale + gridStep*2; x += gridStep) {
+        const line = new paper.Path.Line(new paper.Point(x, 0), new paper.Point(x, paper.view.size.height));
+        line.strokeColor = '#141e33';
+        line.strokeWidth = 0.5;
+      }
+      for (let y = originY + gridStep*2; y >= originY - sheetH * fitScale - gridStep*2; y -= gridStep) {
+        const line = new paper.Path.Line(new paper.Point(0, y), new paper.Point(paper.view.size.width, y));
+        line.strokeColor = '#141e33';
+        line.strokeWidth = 0.5;
+      }
+
+      // 2. Stock Sheet Outer Boundary
+      const sheetRect = new paper.Path.Rectangle({
+        point: [originX, originY - sheetH * fitScale],
+        size: [sheetW * fitScale, sheetH * fitScale],
+        strokeColor: '#38bdf8',
+        strokeWidth: 2,
+        fillColor: '#0b1329'
+      });
+
+      // 3. Sheet Margin Offset Boundary
+      const usableRect = new paper.Path.Rectangle({
+        point: [originX + margin * fitScale, originY - (sheetH - margin) * fitScale],
+        size: [(sheetW - 2 * margin) * fitScale, (sheetH - 2 * margin) * fitScale],
+        strokeColor: '#64748b',
+        strokeWidth: 1,
+        dashArray: [6, 4]
+      });
+
+      // 4. Origin Indicator (0,0)
+      const originCross = new paper.Path();
+      originCross.add(new paper.Point(originX - 10, originY));
+      originCross.add(new paper.Point(originX + 10, originY));
+      originCross.strokeColor = '#ef4444';
+      originCross.strokeWidth = 2;
+
+      const originCrossY = new paper.Path();
+      originCrossY.add(new paper.Point(originX, originY - 10));
+      originCrossY.add(new paper.Point(originX, originY + 10));
+      originCrossY.strokeColor = '#10b981';
+      originCrossY.strokeWidth = 2;
+
+      new paper.PointText({
+        point: [originX + 8, originY - 8],
+        content: 'X0 Y0',
+        fillColor: '#94a3b8',
+        fontFamily: 'monospace',
+        fontSize: 10
+      });
+
+      paper.view.draw();
+      if (AppState.three && AppState.three.initialized && typeof updateMachineBed === 'function') {
+        updateMachineBed();
+      }
+    }
+
+    function setupCanvasInteractions() {
+      const tool = new paper.Tool();
+      let isPanning = false;
+      let startPoint = null;
+
+      tool.onMouseDown = function(event) {
+        if (event.event.button === 0 || event.event.button === 1) { // Left or middle click pan
+          isPanning = true;
+          startPoint = event.point;
+        }
+      };
+
+      tool.onMouseDrag = function(event) {
+        if (isPanning) {
+          const delta = event.point.subtract(startPoint);
+          paper.view.scrollBy(delta.multiply(-0.8));
+          paper.view.draw();
+        }
+      };
+
+      tool.onMouseUp = function() {
+        isPanning = false;
+      };
+
+      // Mouse move coordinates readout
+      const canvasEl = document.getElementById('cad-canvas');
+      canvasEl.addEventListener('mousemove', function(e) {
+        const rect = canvasEl.getBoundingClientRect();
+        const pt = paper.view.viewToProject(new paper.Point(e.clientX - rect.left, e.clientY - rect.top));
+        if (AppState.cad.scale) {
+          const cadX = Math.round((pt.x - AppState.cad.originX) / AppState.cad.scale);
+          const cadY = Math.round((AppState.cad.originY - pt.y) / AppState.cad.scale);
+          document.getElementById('hud-coords').innerText = `X: ${cadX} Y: ${cadY} mm`;
+        }
+      });
+
+      // Zoom via wheel
+      canvasEl.addEventListener('wheel', function(e) {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.1 : 0.9;
+        paper.view.zoom *= factor;
+        document.getElementById('hud-zoom').innerText = `${Math.round(paper.view.zoom * 100)}%`;
+        paper.view.draw();
+      });
+    }
+
+    function zoomIn() {
+      paper.view.zoom *= 1.2;
+      document.getElementById('hud-zoom').innerText = `${Math.round(paper.view.zoom * 100)}%`;
+      paper.view.draw();
+    }
+
+    function zoomOut() {
+      paper.view.zoom *= 0.8;
+      document.getElementById('hud-zoom').innerText = `${Math.round(paper.view.zoom * 100)}%`;
+      paper.view.draw();
+    }
+
+    function resetCADView() {
+      paper.view.zoom = 1.0;
+      paper.view.center = new paper.Point(paper.view.size.width / 2, paper.view.size.height / 2);
+      document.getElementById('hud-zoom').innerText = `100%`;
+      drawSheetCAD();
+      if (AppState.jobData) {
+        renderNestingResultsOnCAD(AppState.jobData);
+      }
+    }
+
+    // Render Placed and Unplaced Parts onto Paper.js Canvas
+    function renderNestingResultsOnCAD(job) {
+      drawSheetCAD();
+
+      const scale = AppState.cad.scale;
+      const ox = AppState.cad.originX;
+      const oy = AppState.cad.originY;
+
+      // 1. Render Placed Parts
+      job.placed_parts.forEach((p, idx) => {
+        const px = ox + (p.x * scale);
+        const py = oy - ((p.y + p.height) * scale);
+        const pw = p.width * scale;
+        const ph = p.height * scale;
+
+        let pathItem;
+        if (p.shape_type === 'circle') {
+          const cx = ox + (p.x + p.width/2) * scale;
+          const cy = oy - (p.y + p.height/2) * scale;
+          pathItem = new paper.Path.Circle({
+            center: [cx, cy],
+            radius: (p.width / 2) * scale,
+            strokeColor: '#00f2fe',
+            strokeWidth: 1.5,
+            fillColor: 'rgba(0, 242, 254, 0.08)'
+          });
+        } else if (p.vertices && p.vertices.length > 0) {
+          pathItem = new paper.Path({
+            strokeColor: '#00f2fe',
+            strokeWidth: 1.5,
+            fillColor: 'rgba(0, 242, 254, 0.08)',
+            closed: true
+          });
+          p.vertices.forEach(v => {
+            const vx = ox + (v[0] * scale);
+            const vy = oy - (v[1] * scale);
+            pathItem.add(new paper.Point(vx, vy));
+          });
+        } else {
+          pathItem = new paper.Path.Rectangle({
+            point: [px, py],
+            size: [pw, ph],
+            strokeColor: '#00f2fe',
+            strokeWidth: 1.5,
+            fillColor: 'rgba(0, 242, 254, 0.08)'
+          });
+        }
+
+        // Render Inner Holes
+        if (p.holes) {
+          p.holes.forEach(hole => {
+            const hx = ox + (hole.x * scale);
+            const hy = oy - (hole.y * scale);
+            const hr = hole.radius * scale;
+            new paper.Path.Circle({
+              center: [hx, hy],
+              radius: hr,
+              strokeColor: '#f59e0b',
+              strokeWidth: 1.2,
+              fillColor: '#0b0f19'
+            });
+          });
+        }
+
+        // Label
+        new paper.PointText({
+          point: [px + 6, py + 14],
+          content: `${p.name} (#${p.cut_order})`,
+          fillColor: '#e2e8f0',
+          fontFamily: 'monospace',
+          fontSize: 9
+        });
+      });
+
+      // 2. Render Unplaced / Rejected Parts in Overflow Staging Zone
+      if (job.unplaced_parts && job.unplaced_parts.length > 0) {
+        const sheetW = job.sheet.width;
+        let overflowX = ox + (sheetW * scale) + 40;
+        let overflowY = oy;
+
+        // Overflow Heading
+        new paper.PointText({
+          point: [overflowX, overflowY - (job.sheet.height * scale) + 10],
+          content: `⚠️ OVERFLOW QUARANTINE (${job.unplaced_parts.length} REJECTED)`,
+          fillColor: '#ef4444',
+          fontFamily: 'monospace',
+          fontWeight: 'bold',
+          fontSize: 10
+        });
+
+        job.unplaced_parts.forEach((up, idx) => {
+          const upw = up.width * scale;
+          const uph = up.height * scale;
+          const upY = overflowY - (idx * 90 * scale) - 30;
+
+          const rejectedBox = new paper.Path.Rectangle({
+            point: [overflowX, upY - uph],
+            size: [upw, uph],
+            strokeColor: '#ef4444',
+            strokeWidth: 2,
+            dashArray: [4, 4],
+            fillColor: 'rgba(239, 68, 68, 0.15)'
+          });
+
+          new paper.PointText({
+            point: [overflowX + 6, upY - uph + 14],
+            content: `[REJECTED] ${up.name} (${up.width}x${up.height}mm)`,
+            fillColor: '#fca5a5',
+            fontFamily: 'monospace',
+            fontSize: 9
+          });
+        });
+      }
+
+      paper.view.draw();
+    }
+
+    // =========================================================================
+    // BACKEND API INTEGRATION & STRICT SAFETY GATE LOGIC
+    // =========================================================================
+
+    async function runNestingJob() {
+      const btn = document.getElementById('btn-run-nesting');
+      btn.disabled = true;
+      btn.innerHTML = `<i class="ph-bold ph-spinner animate-spin"></i> Nesting in Progress...`;
+
+      const payload = {
+        sheet: {
+          width: parseFloat(document.getElementById('sheet-width').value),
+          height: parseFloat(document.getElementById('sheet-height').value),
+          margin: parseFloat(document.getElementById('sheet-margin').value),
+        },
+        cam_params: {
+          feed_rate: parseFloat(document.getElementById('cam-feed').value),
+          kerf: parseFloat(document.getElementById('cam-kerf').value),
+          part_spacing: parseFloat(document.getElementById('cam-spacing').value),
+          dwell_time: parseFloat(document.getElementById('cam-dwell').value),
+        },
+        parts: AppState.parts
+      };
+
+      try {
+        const res = await fetch('/api/jobs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        AppState.currentJobId = data.job_id;
+
+        // Poll for completion
+        pollJobStatus(data.job_id);
+      } catch (err) {
+        console.error("Upload error:", err);
+        alert("Failed to submit job: " + err.message);
+        btn.disabled = false;
+        btn.innerHTML = `<i class="ph-bold ph-lightning"></i> Run Nesting & Generate G-Code`;
+      }
+    }
+
+    function pollJobStatus(jobId) {
+      // 1. High-Performance Server-Sent Events (SSE) Stream for 2000+ Concurrent Users
+      if (window.EventSource) {
+        const sse = new EventSource(`/api/jobs/${jobId}/stream`);
+        let sseResolved = false;
+
+        sse.onmessage = function(event) {
+          try {
+            const job = JSON.parse(event.data);
+            if (job && (job.status === 'completed' || job.status === 'failed')) {
+              sseResolved = true;
+              sse.close();
+              if (job.status === 'completed') {
+                AppState.jobData = job;
+                handleJobCompleted(job);
+              } else {
+                alert("Nesting job processing failed: " + (job.error || "Unknown error"));
+                resetRunButton();
+              }
+            }
+          } catch (err) {
+            console.error("SSE parse error:", err);
+          }
+        };
+
+        sse.onerror = function(err) {
+          if (!sseResolved) {
+            console.warn("SSE connection interrupted. Falling back to HTTP polling...");
+            sse.close();
+            fallbackPolling(jobId);
+          }
+        };
+
+        // Safety timeout
+        setTimeout(() => {
+          if (!sseResolved) {
+            sse.close();
+            fallbackPolling(jobId);
+          }
+        }, 45000);
+
+      } else {
+        fallbackPolling(jobId);
+      }
+    }
+
+    async function fallbackPolling(jobId) {
+      let attempts = 0;
+      const interval = setInterval(async () => {
+        attempts++;
+        try {
+          const res = await fetch(`/api/jobs/${jobId}`);
+          const job = await res.json();
+
+          if (job.status === 'completed') {
+            clearInterval(interval);
+            AppState.jobData = job;
+            handleJobCompleted(job);
+          } else if (job.status === 'failed' || attempts > 30) {
+            clearInterval(interval);
+            alert("Nesting job processing failed: " + (job.error || "Timeout"));
+            resetRunButton();
+          }
+        } catch (e) {
+          console.error("Polling error:", e);
+        }
+      }, 1000);
+    }
+
+    function resetRunButton() {
+      const btn = document.getElementById('btn-run-nesting');
+      btn.disabled = false;
+      btn.innerHTML = `<i class="ph-bold ph-lightning"></i> Run Nesting & Generate G-Code`;
+    }
+
+    function handleJobCompleted(job) {
+      resetRunButton();
+
+      // 1. Render Vector CAD Layout
+      renderNestingResultsOnCAD(job);
+
+      // 1b. Render 3D Stock Material Plate and Extruded Nested Parts
+      render3DPartsAndStock(job);
+
+      // 2. Update Metrics
+      document.getElementById('metric-utilization').innerText = `${job.metrics.utilization_pct}%`;
+      document.getElementById('metric-utilization-bar').style.width = `${Math.min(100, job.metrics.utilization_pct)}%`;
+      document.getElementById('metric-placed').innerText = `${job.metrics.total_placed} / ${job.metrics.total_requested}`;
+      document.getElementById('metric-time').innerText = `${job.metrics.estimated_cut_time_s} s`;
+
+      // 3. G-Code Preview
+      document.getElementById('gcode-preview-terminal').innerText = job.gcode_preview || "(G-Code generated)";
+
+      // 4. Update Safety Gate State
+      updateSafetyGateUI(job);
+
+      // 5. Update 3D G-Code Toolpath Visualizer & Spindle Simulator
+      if (job.gcode_preview) {
+        update3DToolpath(job.gcode_preview);
+      }
+    }
+
+    function updateSafetyGateUI(job) {
+      const card = document.getElementById('safety-gate-card');
+      const iconBox = document.getElementById('safety-icon-box');
+      const mainIcon = document.getElementById('safety-main-icon');
+      const statusSub = document.getElementById('safety-status-sub');
+      const pill = document.getElementById('safety-pill');
+      const warningBox = document.getElementById('rejection-warning-box');
+      const topBadgeStatus = document.getElementById('safety-top-status');
+      const topBadgeIcon = document.getElementById('safety-top-icon');
+
+      const btnGcode = document.getElementById('btn-download-gcode');
+      const btnDxf = document.getElementById('btn-download-dxf');
+      const btnStream = document.getElementById('btn-stream-grbl');
+      const gcodeIcon = document.getElementById('btn-download-icon');
+
+      const isLocked = job.safety_gate.export_locked;
+      const hasRejections = job.safety_gate.has_rejections;
+      const isAcknowledged = job.safety_gate.rejections_acknowledged;
+
+      if (isLocked) {
+        // STRICT SAFETY LOCK ACTIVE
+        card.className = "rounded-lg border p-3.5 space-y-3 bg-industrial-850 border-rose-500/50 glow-red transition-all";
+        iconBox.className = "w-7 h-7 rounded bg-rose-500/20 text-rose-400 flex items-center justify-center";
+        mainIcon.className = "ph-bold ph-lock-key text-lg";
+        statusSub.innerText = "EXPORT LOCKED: Rejections detected";
+        statusSub.className = "text-[10px] text-rose-400 font-mono font-bold";
+        pill.innerText = "LOCKED";
+        pill.className = "text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-500/50";
+
+        topBadgeStatus.innerText = "LOCKED";
+        topBadgeStatus.className = "text-rose-400 font-semibold";
+        topBadgeIcon.className = "ph-bold ph-shield-warning text-rose-400";
+
+        warningBox.classList.remove('hidden');
+        document.getElementById('rejection-count-headline').innerText = `${job.metrics.total_unplaced} PARTS REJECTED - EXPORT LOCKED`;
+
+        // Render Unplaced Parts Table
+        const table = document.getElementById('unplaced-parts-table');
+        table.innerHTML = '';
+        job.unplaced_parts.forEach(up => {
+          const row = document.createElement('div');
+          row.className = "p-1.5 rounded bg-industrial-900 border border-rose-500/30 text-rose-300";
+          row.innerHTML = `
+            <div class="flex justify-between font-bold">
+              <span>${up.name} (${up.width}x${up.height}mm)</span>
+              <span class="text-rose-400">[REJECTED]</span>
+            </div>
+            <div class="text-[10px] text-slate-400 mt-0.5">${up.rejection_reason}</div>
+          `;
+          table.appendChild(row);
+        });
+
+        // Disable Export Buttons
+        btnGcode.disabled = true;
+        btnDxf.disabled = false; // DXF preview allowed
+        btnStream.disabled = true;
+        gcodeIcon.className = "ph-bold ph-lock";
+
+      } else {
+        // UNLOCKED OR CLEAN
+        warningBox.classList.add('hidden');
+        btnGcode.disabled = false;
+        btnDxf.disabled = false;
+        btnStream.disabled = false;
+        gcodeIcon.className = "ph-bold ph-download-simple";
+
+        if (hasRejections && isAcknowledged) {
+          // OVERRIDDEN / SIGNED OFF
+          card.className = "rounded-lg border p-3.5 space-y-3 bg-industrial-850 border-cyan-500/40 glow-cyan transition-all";
+          iconBox.className = "w-7 h-7 rounded bg-cyan-500/20 text-cyan-400 flex items-center justify-center";
+          mainIcon.className = "ph-bold ph-lock-key-open text-lg";
+          statusSub.innerText = `OVERRIDDEN: Signed by ${job.safety_gate.operator_id}`;
+          statusSub.className = "text-[10px] text-cyan-400 font-mono font-bold";
+          pill.innerText = "OVERRIDDEN";
+          pill.className = "text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-500/50";
+
+          topBadgeStatus.innerText = "OVERRIDDEN";
+          topBadgeStatus.className = "text-cyan-400 font-semibold";
+          topBadgeIcon.className = "ph-bold ph-shield-check text-cyan-400";
+        } else {
+          // PERFECT FIT - NO REJECTIONS
+          card.className = "rounded-lg border p-3.5 space-y-3 bg-industrial-850 border-emerald-500/30 transition-all";
+          iconBox.className = "w-7 h-7 rounded bg-emerald-500/20 text-emerald-400 flex items-center justify-center";
+          mainIcon.className = "ph-bold ph-shield-check text-lg";
+          statusSub.innerText = "All parts successfully placed";
+          statusSub.className = "text-[10px] text-emerald-400 font-mono";
+          pill.innerText = "CLEAR";
+          pill.className = "text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-500/40";
+
+          topBadgeStatus.innerText = "CLEAR";
+          topBadgeStatus.className = "text-emerald-400 font-semibold";
+          topBadgeIcon.className = "ph-bold ph-shield-check text-emerald-400";
+        }
+      }
+    }
+
+    // STRICT /acknowledge-rejections API CALL
+    async function acknowledgeRejections() {
+      if (!AppState.currentJobId) return;
+
+      const operatorId = document.getElementById('operator-id').value.trim();
+      const reason = document.getElementById('operator-reason').value.trim();
+      const confirmOverride = document.getElementById('operator-confirm').checked;
+
+      if (!operatorId) {
+        alert("Safety Violation: Operator ID is strictly required to sign off on omitted parts.");
+        document.getElementById('operator-id').focus();
+        return;
+      }
+
+      const btn = document.getElementById('btn-acknowledge');
+      btn.disabled = true;
+      btn.innerHTML = `<i class="ph-bold ph-spinner animate-spin"></i> Verifying Interlock...`;
+
+      try {
+        const res = await fetch('/api/acknowledge-rejections', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            job_id: AppState.currentJobId,
+            operator_id: operatorId,
+            reason: reason,
+            confirm_override: confirmOverride
+          })
+        });
+
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || "Acknowledgment rejected.");
+        }
+
+        const data = await res.json();
+        
+        // Refresh local job status
+        const updatedJobRes = await fetch(`/api/jobs/${AppState.currentJobId}`);
+        AppState.jobData = await updatedJobRes.json();
+        updateSafetyGateUI(AppState.jobData);
+
+        alert(`Safety Gate Unlocked! G-Code export is authorized for Operator: ${operatorId}`);
+      } catch (e) {
+        alert("Safety Gate Error: " + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="ph-bold ph-lock-key-open"></i> Acknowledge & Unlock Export`;
+      }
+    }
+
+    // Download Protected G-Code
+    function downloadGCode() {
+      if (!AppState.currentJobId) return;
+      window.location.href = `/api/jobs/${AppState.currentJobId}/download-gcode`;
+    }
+
+    // Download DXF
+    function downloadDXF() {
+      if (!AppState.currentJobId) return;
+      window.location.href = `/api/jobs/${AppState.currentJobId}/download-dxf`;
+    }
+
+    // GRBL stream.py Bridge Execution
+    async function streamToGRBL() {
+      if (!AppState.currentJobId) return;
+      const port = document.getElementById('grbl-port').value.trim() || 'COM3';
+      const statusLog = document.getElementById('stream-status-log');
+      statusLog.innerText = `Connecting to ${port} @ 115200 baud...`;
+
+      try {
+        const res = await fetch(`/api/jobs/${AppState.currentJobId}/stream-grbl`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            serial_port: port,
+            baud_rate: 115200,
+            dry_run: true
+          })
+        });
+
+        const data = await res.json();
+        if (res.ok) {
+          statusLog.innerText = `[SUCCESS] ${data.message}`;
+          statusLog.className = "text-[10px] text-emerald-400 font-bold";
+        } else {
+          statusLog.innerText = `[ERROR] ${data.detail || "Stream failed"}`;
+          statusLog.className = "text-[10px] text-rose-400";
+        }
+      } catch (err) {
+        statusLog.innerText = `[COMM ERROR] ${err.message}`;
+        statusLog.className = "text-[10px] text-rose-400";
+      }
+    }
+
+    function copyGCodePreview() {
+      const text = document.getElementById('gcode-preview-terminal').innerText;
+      navigator.clipboard.writeText(text);
+      alert("G-Code copied to clipboard!");
+    }
+
+    // =========================================================================
+    // THREE.JS 3D VIEWPORT, INDUSTRIAL LIGHTING & CNC MACHINE BED ARCHITECTURE
+    // =========================================================================
+
+    /**
+     * Initializes the Three.js 3D Viewport:
+     * - Perspective Camera
+     * - Antialiased WebGLRenderer with Soft Shadows & sRGB output
+     * - OrbitControls with damping and angle limits
+     * - Industrial CNC Lighting (Ambient, Directional Sunlight w/ Shadows, Work Spotlight)
+     * - 3D Machine Bed with aluminum slats, hazard frame, and Cartesian grid
+     */
+    function initThreeJS() {
+      if (AppState.three.initialized) return;
+
+      const container = document.getElementById('three-container');
+      if (!container) return;
+
+      // 1. Measure dimensions (use parent element if container is initially hidden)
+      const parent = container.parentElement;
+      const width = container.clientWidth || parent?.clientWidth || window.innerWidth;
+      const height = container.clientHeight || parent?.clientHeight || window.innerHeight;
+
+      // 2. Initialize Scene with industrial dark aesthetic
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x07090e); // matches bg-industrial-950
+      scene.fog = new THREE.FogExp2(0x07090e, 0.00035);
+      AppState.three.scene = scene;
+
+      // 3. Initialize Perspective Camera
+      const camera = new THREE.PerspectiveCamera(45, (width / height) || 1.6, 1, 10000);
+      AppState.three.camera = camera;
+
+      // 4. Initialize Antialiased WebGLRenderer
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(width, height);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      if (THREE.sRGBEncoding) {
+        renderer.outputEncoding = THREE.sRGBEncoding;
+      }
+      container.appendChild(renderer.domElement);
+      AppState.three.renderer = renderer;
+
+      // 5. Initialize OrbitControls
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.screenSpacePanning = true;
+      controls.minDistance = 20;
+      controls.maxDistance = 5000;
+      controls.maxPolarAngle = Math.PI / 2 + 0.06; // Keep view above or level with bed
+      AppState.three.controls = controls;
+
+      // 6. Setup Industrial CNC Workshop Lighting
+      setupCNCLighting(scene);
+
+      // 7. Construct the 3D Machine Bed & Slat Table
+      buildMachineBed();
+
+      // 7a. Construct Extruded Nested Parts & Quarantine Group
+      const partsGroup = new THREE.Group();
+      partsGroup.name = 'PartsGroup';
+      scene.add(partsGroup);
+      AppState.three.partsGroup = partsGroup;
+
+      // 7b. Construct 3D Machine Spindle Toolhead & register kinematics
+      buildSpindleToolhead();
+      AppState.three.registerUpdateCallback(stepKinematics);
+      update3DToolpath();
+
+      // 8. Position Camera to comfortable elevated isometric view
+      resetThreeCamera();
+
+      // 9. Attach Resize & Animation Loop
+      window.addEventListener('resize', handleThreeResize);
+      animateThree();
+
+      AppState.three.initialized = true;
+      console.log("[PathForge 3D] Core Three.js Viewport & Lighting initialized successfully.");
+    }
+
+    /**
+     * Setup industrial CNC lighting:
+     * - Soft ambient fill light
+     * - Hemisphere ground bounce
+     * - Directional sunlight with high-resolution shadow mapping
+     * - High-intensity overhead CNC work spotlight targeting the bed
+     * - Cyan accent indicator light
+     */
+    function setupCNCLighting(scene) {
+      // 1. Soft Ambient Light
+      const ambientLight = new THREE.AmbientLight(0x8ba2c4, 0.45);
+      scene.add(ambientLight);
+      AppState.three.lights.ambient = ambientLight;
+
+      // 2. Subtle Hemisphere bounce (cool overhead sky, warm dark floor)
+      const hemiLight = new THREE.HemisphereLight(0xddeeff, 0x0f172a, 0.35);
+      scene.add(hemiLight);
+      AppState.three.lights.hemi = hemiLight;
+
+      // 3. Directional Sunlight with Shadows
+      const sunLight = new THREE.DirectionalLight(0xffffff, 0.95);
+      sunLight.position.set(450, 750, 400);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 10;
+      sunLight.shadow.camera.far = 3000;
+      const d = 700;
+      sunLight.shadow.camera.left = -d;
+      sunLight.shadow.camera.right = d;
+      sunLight.shadow.camera.top = d;
+      sunLight.shadow.camera.bottom = -d;
+      sunLight.shadow.bias = -0.0005;
+      sunLight.shadow.normalBias = 0.02;
+      scene.add(sunLight);
+      AppState.three.lights.sun = sunLight;
+
+      // 4. Overhead CNC Work Spotlight
+      const workLight = new THREE.SpotLight(0xf8fafc, 1.35, 1600, Math.PI / 3.2, 0.28, 1.1);
+      workLight.position.set(300, 500, 200);
+      workLight.target.position.set(300, 0, 200);
+      workLight.castShadow = true;
+      workLight.shadow.mapSize.width = 1024;
+      workLight.shadow.mapSize.height = 1024;
+      workLight.shadow.bias = -0.0008;
+      scene.add(workLight);
+      scene.add(workLight.target);
+      AppState.three.lights.workLight = workLight;
+
+      // 5. High-Tech Cyan Accent Point Light
+      const cyanAccent = new THREE.PointLight(0x00f2fe, 0.5, 650);
+      cyanAccent.position.set(300, 120, 200);
+      scene.add(cyanAccent);
+      AppState.three.lights.accent = cyanAccent;
+    }
+
+    /**
+     * Procedural Canvas Texture: Brushed Aluminum Slat Finish
+     */
+    function createAluminumSlatTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      // Metallic gradient
+      const grad = ctx.createLinearGradient(0, 0, 512, 0);
+      grad.addColorStop(0.0, '#7e8b9e');
+      grad.addColorStop(0.15, '#a3b2c6');
+      grad.addColorStop(0.5, '#e2e8f0');
+      grad.addColorStop(0.85, '#a3b2c6');
+      grad.addColorStop(1.0, '#7e8b9e');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Fine brushed scratch lines
+      for (let i = 0; i < 750; i++) {
+        const y = Math.random() * 512;
+        const alpha = 0.03 + Math.random() * 0.07;
+        ctx.strokeStyle = Math.random() > 0.5 ? `rgba(255,255,255,${alpha})` : `rgba(20,30,45,${alpha})`;
+        ctx.lineWidth = 0.6 + Math.random() * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(512, y);
+        ctx.stroke();
+      }
+
+      // Slat edge chamfers & T-slot bevel highlights
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.5)';
+      ctx.fillRect(0, 0, 18, 512);
+      ctx.fillRect(494, 0, 18, 512);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fillRect(18, 0, 8, 512);
+      ctx.fillRect(486, 0, 8, 512);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.set(1, 4);
+      return texture;
+    }
+
+    /**
+     * Procedural Canvas Texture: Micro-noise bump map for aluminum
+     */
+    function createAluminumBumpTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, 256, 256);
+
+      const imgData = ctx.getImageData(0, 0, 256, 256);
+      const data = imgData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const noise = (Math.random() - 0.5) * 28;
+        const val = Math.min(255, Math.max(0, 128 + noise));
+        data[i] = val;
+        data[i + 1] = val;
+        data[i + 2] = val;
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.set(2, 8);
+      return texture;
+    }
+
+    /**
+     * Procedural Canvas Texture: Industrial Hazard Stripes
+     */
+    function createHazardStripeTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#f59e0b'; // Amber hazard
+      ctx.fillRect(0, 0, 128, 128);
+
+      ctx.fillStyle = '#0f172a'; // Dark stripe
+      ctx.beginPath();
+      for (let i = -128; i < 256; i += 32) {
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + 16, 0);
+        ctx.lineTo(i + 16 + 128, 128);
+        ctx.lineTo(i + 128, 128);
+        ctx.closePath();
+      }
+      ctx.fill();
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.set(12, 1);
+      return texture;
+    }
+
+    /**
+     * Create billboard text sprite in 3D
+     */
+    function createBillboardTextSprite(text, color = '#00f2fe', bg = 'rgba(11, 15, 25, 0.88)') {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+
+      // Rounded background pill
+      ctx.fillStyle = bg;
+      if (ctx.roundRect) {
+        ctx.roundRect(4, 4, 248, 56, 8);
+      } else {
+        ctx.rect(4, 4, 248, 56);
+      }
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.fillStyle = color;
+      ctx.font = 'bold 22px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 128, 32);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(spriteMat);
+      sprite.scale.set(65, 16, 1);
+      return sprite;
+    }
+
+    /**
+     * Builds or rebuilds the 3D Machine Bed with:
+     * - Industrial chassis outer frame with hazard warning trim
+     * - Coolant / slag collection tray
+     * - Heavy aluminum slats with brushed metallic textures
+     * - Semi-translucent stock material sheet (synchronized with sheet inputs)
+     * - Usable cutting margin boundary
+     * - Cartesian coordinate grid (100mm major, 50mm minor)
+     * - WCS G54 Datum origin marker puck with neon LED indicator and XYZ 3D axis arrows
+     * - Metric coordinate dimension labels
+     */
+    function buildMachineBed() {
+      const scene = AppState.three.scene;
+      if (!scene) return;
+
+      // 1. Remove previous bed group if present
+      if (AppState.three.bedGroup) {
+        scene.remove(AppState.three.bedGroup);
+        AppState.three.bedGroup.traverse(child => {
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) {
+            if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+            else child.material.dispose();
+          }
+        });
+      }
+
+      const bedGroup = new THREE.Group();
+      bedGroup.name = 'MachineBed';
+
+      // Read stock dimensions from input fields
+      const sheetW = parseFloat(document.getElementById('sheet-width')?.value) || 600;
+      const sheetH = parseFloat(document.getElementById('sheet-height')?.value) || 400;
+      const sheetThick = parseFloat(document.getElementById('sheet-thickness')?.value) || 6.0;
+      const margin = parseFloat(document.getElementById('sheet-margin')?.value) || 10;
+
+      const frameMargin = 55;
+      const bedW = sheetW + frameMargin * 2;
+      const bedD = sheetH + frameMargin * 2;
+      const frameHeight = 26;
+
+      // 2. Base Slag / Coolant Basin Tray
+      const trayGeom = new THREE.BoxGeometry(bedW + 15, 12, bedD + 15);
+      const trayMat = new THREE.MeshStandardMaterial({
+        color: 0x0a0e17,
+        roughness: 0.85,
+        metalness: 0.45
+      });
+      const trayMesh = new THREE.Mesh(trayGeom, trayMat);
+      trayMesh.position.set(sheetW / 2, -frameHeight - 6, sheetH / 2);
+      trayMesh.receiveShadow = true;
+      bedGroup.add(trayMesh);
+
+      // 3. Outer Machine Frame Rails (Dark structural powder-coat)
+      const frameMat = new THREE.MeshStandardMaterial({
+        color: 0x161f30,
+        metalness: 0.75,
+        roughness: 0.35
+      });
+      const railThick = 28;
+
+      // Front rail (Z = -railThick/2)
+      const frontRailGeom = new THREE.BoxGeometry(bedW, frameHeight, railThick);
+      const frontRail = new THREE.Mesh(frontRailGeom, frameMat);
+      frontRail.position.set(sheetW / 2, -frameHeight / 2, -frameMargin + railThick / 2);
+      frontRail.castShadow = true;
+      frontRail.receiveShadow = true;
+      bedGroup.add(frontRail);
+
+      // Hazard stripe safety trim on front rail
+      const hazardTex = createHazardStripeTexture();
+      const hazardMat = new THREE.MeshBasicMaterial({ map: hazardTex });
+      const hazardGeom = new THREE.PlaneGeometry(bedW - 20, 10);
+      const hazardStrip = new THREE.Mesh(hazardGeom, hazardMat);
+      hazardStrip.position.set(sheetW / 2, -frameHeight / 2, -frameMargin - 0.2);
+      hazardStrip.rotation.y = Math.PI;
+      bedGroup.add(hazardStrip);
+
+      // Back rail
+      const backRail = new THREE.Mesh(frontRailGeom, frameMat);
+      backRail.position.set(sheetW / 2, -frameHeight / 2, sheetH + frameMargin - railThick / 2);
+      backRail.castShadow = true;
+      backRail.receiveShadow = true;
+      bedGroup.add(backRail);
+
+      // Left rail
+      const sideRailGeom = new THREE.BoxGeometry(railThick, frameHeight, bedD);
+      const leftRail = new THREE.Mesh(sideRailGeom, frameMat);
+      leftRail.position.set(-frameMargin + railThick / 2, -frameHeight / 2, sheetH / 2);
+      leftRail.castShadow = true;
+      leftRail.receiveShadow = true;
+      bedGroup.add(leftRail);
+
+      // Right rail
+      const rightRail = new THREE.Mesh(sideRailGeom, frameMat);
+      rightRail.position.set(sheetW + frameMargin - railThick / 2, -frameHeight / 2, sheetH / 2);
+      rightRail.castShadow = true;
+      rightRail.receiveShadow = true;
+      bedGroup.add(rightRail);
+
+      // Corner reinforcement plates
+      const cornerMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8, roughness: 0.2 });
+      const cornerGeom = new THREE.BoxGeometry(railThick + 4, frameHeight + 2, railThick + 4);
+      const corners = [
+        [-frameMargin + railThick / 2, -frameMargin + railThick / 2],
+        [sheetW + frameMargin - railThick / 2, -frameMargin + railThick / 2],
+        [-frameMargin + railThick / 2, sheetH + frameMargin - railThick / 2],
+        [sheetW + frameMargin - railThick / 2, sheetH + frameMargin - railThick / 2],
+      ];
+      corners.forEach(([cx, cz]) => {
+        const cMesh = new THREE.Mesh(cornerGeom, cornerMat);
+        cMesh.position.set(cx, -frameHeight / 2, cz);
+        bedGroup.add(cMesh);
+      });
+
+      // 4. Aluminum Slat Bed
+      const slatTexture = createAluminumSlatTexture();
+      const slatBump = createAluminumBumpTexture();
+      const slatMat = new THREE.MeshStandardMaterial({
+        color: 0xd8e0e8,
+        metalness: 0.88,
+        roughness: 0.28,
+        map: slatTexture,
+        bumpMap: slatBump,
+        bumpScale: 0.03
+      });
+
+      const slatLength = sheetW + 30;
+      const slatDepth = 26; // Z width
+      const slatHeight = 18; // Y thickness (from -18 to 0)
+      const slatGeom = new THREE.BoxGeometry(slatLength, slatHeight, slatDepth);
+
+      const slatStep = 40;
+      const numSlats = Math.floor((sheetH + 20) / slatStep) + 2;
+      for (let i = 0; i <= numSlats; i++) {
+        const slatZ = -10 + i * slatStep;
+        if (slatZ > sheetH + 20) break;
+        const slatMesh = new THREE.Mesh(slatGeom, slatMat);
+        slatMesh.position.set(sheetW / 2, -slatHeight / 2, slatZ);
+        slatMesh.castShadow = true;
+        slatMesh.receiveShadow = true;
+        bedGroup.add(slatMesh);
+      }
+
+      // 5. Usable Stock Sheet Material (Solid plate with metallic brushed shader)
+      const stockGeom = new THREE.BoxGeometry(sheetW, sheetThick, sheetH);
+      const stockMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.6,
+        roughness: 0.4,
+        transparent: true,
+        opacity: 0.6,
+        depthWrite: false
+      });
+      const stockMesh = new THREE.Mesh(stockGeom, stockMat);
+      stockMesh.position.set(sheetW / 2, sheetThick / 2, sheetH / 2);
+      stockMesh.castShadow = true;
+      stockMesh.receiveShadow = true;
+      bedGroup.add(stockMesh);
+      AppState.three.stockSheetMesh = stockMesh;
+
+      // 6. Stock Sheet Usable Cutting Margin Boundary Outline (Dashed Line)
+      const marginPoints = [
+        new THREE.Vector3(margin, sheetThick + 0.3, margin),
+        new THREE.Vector3(sheetW - margin, sheetThick + 0.3, margin),
+        new THREE.Vector3(sheetW - margin, sheetThick + 0.3, sheetH - margin),
+        new THREE.Vector3(margin, sheetThick + 0.3, sheetH - margin),
+        new THREE.Vector3(margin, sheetThick + 0.3, margin)
+      ];
+      const marginGeom = new THREE.BufferGeometry().setFromPoints(marginPoints);
+      const marginMat = new THREE.LineDashedMaterial({
+        color: 0xf59e0b,
+        dashSize: 8,
+        gapSize: 4,
+        linewidth: 1
+      });
+      const marginLine = new THREE.Line(marginGeom, marginMat);
+      marginLine.computeLineDistances();
+      bedGroup.add(marginLine);
+      AppState.three.marginLine = marginLine;
+
+      // 7. Precision CNC Cartesian Grid Markings (100mm Major, 50mm Minor)
+      const majorPoints = [];
+      const minorPoints = [];
+      const gridY = 0.25;
+
+      // X lines along bed depth
+      for (let x = 0; x <= sheetW; x += 50) {
+        const isMajor = (x % 100 === 0);
+        const targetArr = isMajor ? majorPoints : minorPoints;
+        targetArr.push(new THREE.Vector3(x, gridY, 0));
+        targetArr.push(new THREE.Vector3(x, gridY, sheetH));
+      }
+      // Z lines along bed width
+      for (let z = 0; z <= sheetH; z += 50) {
+        const isMajor = (z % 100 === 0);
+        const targetArr = isMajor ? majorPoints : minorPoints;
+        targetArr.push(new THREE.Vector3(0, gridY, z));
+        targetArr.push(new THREE.Vector3(sheetW, gridY, z));
+      }
+
+      if (majorPoints.length > 0) {
+        const majorGeom = new THREE.BufferGeometry().setFromPoints(majorPoints);
+        const majorMat = new THREE.LineBasicMaterial({ color: 0x00f2fe, transparent: true, opacity: 0.45 });
+        bedGroup.add(new THREE.LineSegments(majorGeom, majorMat));
+      }
+      if (minorPoints.length > 0) {
+        const minorGeom = new THREE.BufferGeometry().setFromPoints(minorPoints);
+        const minorMat = new THREE.LineBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.65 });
+        bedGroup.add(new THREE.LineSegments(minorGeom, minorMat));
+      }
+
+      // 8. WCS G54 Origin Datum Marker & 3D XYZ Coordinate Arrows
+      // Metallic origin puck
+      const puckGeom = new THREE.CylinderGeometry(9, 9, 3, 32);
+      const puckMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.9, roughness: 0.2 });
+      const puck = new THREE.Mesh(puckGeom, puckMat);
+      puck.position.set(0, 1.5, 0);
+      bedGroup.add(puck);
+
+      // Glowing origin ring
+      const ringGeom = new THREE.RingGeometry(9.2, 11.5, 32);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(ringGeom, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(0, 3.1, 0);
+      bedGroup.add(ring);
+
+      // 3D Axis Direction Arrows at (0, 0, 0)
+      const arrowOrigin = new THREE.Vector3(0, 3.5, 0);
+      // +X Arrow (Red)
+      const arrowX = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), arrowOrigin, 65, 0xef4444, 14, 7);
+      bedGroup.add(arrowX);
+      // +Y in CNC (depth, +Z in Three.js) (Green)
+      const arrowY = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), arrowOrigin, 65, 0x10b981, 14, 7);
+      bedGroup.add(arrowY);
+      // +Z in CNC (vertical height, +Y in Three.js) (Cyan)
+      const arrowZ = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), arrowOrigin, 50, 0x00f2fe, 12, 6);
+      bedGroup.add(arrowZ);
+
+      // Billboard Origin Label Sprite
+      const originLabel = createBillboardTextSprite('WCS G54 (X0 Y0 Z0)', '#00f2fe');
+      originLabel.position.set(-8, 22, -8);
+      bedGroup.add(originLabel);
+
+      // Dimension Tick Labels along X and Y axes
+      for (let x = 100; x <= sheetW; x += 100) {
+        const tickLabel = createBillboardTextSprite(`X${x}`, '#94a3b8');
+        tickLabel.scale.set(38, 9.5, 1);
+        tickLabel.position.set(x, 8, -16);
+        bedGroup.add(tickLabel);
+      }
+      for (let y = 100; y <= sheetH; y += 100) {
+        const tickLabel = createBillboardTextSprite(`Y${y}`, '#94a3b8');
+        tickLabel.scale.set(38, 9.5, 1);
+        tickLabel.position.set(-18, 8, y);
+        bedGroup.add(tickLabel);
+      }
+
+      // 9. Update Lighting & Controls Targets
+      if (AppState.three.lights.workLight) {
+        AppState.three.lights.workLight.position.set(sheetW / 2, 500, sheetH / 2);
+        AppState.three.lights.workLight.target.position.set(sheetW / 2, 0, sheetH / 2);
+      }
+      if (AppState.three.lights.accent) {
+        AppState.three.lights.accent.position.set(sheetW / 2, 120, sheetH / 2);
+      }
+
+      scene.add(bedGroup);
+      AppState.three.bedGroup = bedGroup;
+    }
+
+    /**
+     * Resets camera to elevated isometric view centered on bed
+     */
+    function resetThreeCamera() {
+      const camera = AppState.three.camera;
+      const controls = AppState.three.controls;
+      if (!camera || !controls) return;
+
+      const sheetW = parseFloat(document.getElementById('sheet-width')?.value) || 600;
+      const sheetH = parseFloat(document.getElementById('sheet-height')?.value) || 400;
+
+      const centerX = sheetW / 2;
+      const centerZ = sheetH / 2;
+
+      controls.target.set(centerX, 0, centerZ);
+      const span = Math.max(sheetW, sheetH);
+      camera.position.set(centerX, span * 1.15, sheetH + span * 0.95);
+      controls.update();
+    }
+
+    /**
+     * Main Three.js Animation Loop:
+     * Updates OrbitControls, triggers updateCallbacks, and renders scene
+     */
+    function animateThree() {
+      AppState.three.animId = requestAnimationFrame(animateThree);
+
+      if (AppState.viewMode !== '3d') return;
+
+      if (AppState.three.controls) {
+        AppState.three.controls.update();
+      }
+
+      // Fire any registered simulation or toolhead update callbacks
+      if (AppState.three.updateCallbacks && AppState.three.updateCallbacks.length > 0) {
+        AppState.three.updateCallbacks.forEach(cb => {
+          try { cb(); } catch (e) { console.error("Error in three update callback:", e); }
+        });
+      }
+
+      if (typeof AppState.three.onBeforeRender === 'function') {
+        try { AppState.three.onBeforeRender(); } catch (e) { console.error(e); }
+      }
+
+      if (AppState.three.renderer && AppState.three.scene && AppState.three.camera) {
+        AppState.three.renderer.render(AppState.three.scene, AppState.three.camera);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 3D STOCK MATERIAL PLATE & 3D EXTRUDED NESTED PARTS ENGINE
+     * =========================================================================
+     * 1. Builds / updates the 3D Stock Plate mesh based on sheet.width, sheet.height,
+     *    and sheet.thickness with solid plate & metallic brushed shader
+     *    (color: 0x1e293b, metalness: 0.6, roughness: 0.4, semi-transparent).
+     * 2. Builds 3D Extruded Nested Parts:
+     *    - For each part in AppState.jobData.placed_parts:
+     *      - If polygon or rectangle: build THREE.Shape from vertices.
+     *      - If inner holes exist (part.holes): punch holes using shape.holes.push(...)
+     *      - Extrude using THREE.ExtrudeGeometry with height equal to sheet.thickness.
+     *      - Apply glowing cyan / brushed silver metallic material (metalness: 0.8, roughness: 0.2).
+     *      - If circle: use THREE.CylinderGeometry.
+     *    - If unplaced parts exist: render them in 3D off-sheet in red warning wireframe.
+     */
+    function render3DPartsAndStock(jobData) {
+      if (!AppState.three.initialized) {
+        initThreeJS();
+      }
+
+      const activeJob = jobData || AppState.jobData;
+      const sheet = activeJob?.sheet || {};
+      const sheetW = parseFloat(sheet.width) || parseFloat(document.getElementById('sheet-width')?.value) || 600;
+      const sheetH = parseFloat(sheet.height) || parseFloat(document.getElementById('sheet-height')?.value) || 400;
+      const sheetThick = parseFloat(sheet.thickness) || parseFloat(document.getElementById('sheet-thickness')?.value) || 6.0;
+      const margin = (sheet.margin !== undefined) ? parseFloat(sheet.margin) : (parseFloat(document.getElementById('sheet-margin')?.value) || 10.0);
+
+      // 1. Build / Update 3D Stock Plate Mesh (Solid plate with metallic brushed shader)
+      if (AppState.three.stockSheetMesh) {
+        if (AppState.three.stockSheetMesh.geometry) {
+          AppState.three.stockSheetMesh.geometry.dispose();
+        }
+        AppState.three.stockSheetMesh.geometry = new THREE.BoxGeometry(sheetW, sheetThick, sheetH);
+        AppState.three.stockSheetMesh.position.set(sheetW / 2, sheetThick / 2, sheetH / 2);
+        if (AppState.three.stockSheetMesh.material) {
+          AppState.three.stockSheetMesh.material.color.setHex(0x1e293b);
+          AppState.three.stockSheetMesh.material.metalness = 0.6;
+          AppState.three.stockSheetMesh.material.roughness = 0.4;
+          AppState.three.stockSheetMesh.material.transparent = true;
+          AppState.three.stockSheetMesh.material.opacity = 0.6;
+          AppState.three.stockSheetMesh.material.depthWrite = false;
+          AppState.three.stockSheetMesh.material.needsUpdate = true;
+        }
+      }
+
+      // Update Margin Boundary Line
+      if (AppState.three.marginLine) {
+        const marginPoints = [
+          new THREE.Vector3(margin, sheetThick + 0.3, margin),
+          new THREE.Vector3(sheetW - margin, sheetThick + 0.3, margin),
+          new THREE.Vector3(sheetW - margin, sheetThick + 0.3, sheetH - margin),
+          new THREE.Vector3(margin, sheetThick + 0.3, sheetH - margin),
+          new THREE.Vector3(margin, sheetThick + 0.3, margin)
+        ];
+        AppState.three.marginLine.geometry.dispose();
+        AppState.three.marginLine.geometry = new THREE.BufferGeometry().setFromPoints(marginPoints);
+        AppState.three.marginLine.computeLineDistances();
+      }
+
+      // Ensure partsGroup exists
+      if (!AppState.three.partsGroup) {
+        AppState.three.partsGroup = new THREE.Group();
+        AppState.three.partsGroup.name = 'PartsGroup';
+        AppState.three.scene.add(AppState.three.partsGroup);
+      }
+
+      // 2. Clear Existing 3D Nested & Quarantine Parts
+      const group = AppState.three.partsGroup;
+      while (group.children.length > 0) {
+        const obj = group.children[0];
+        group.remove(obj);
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+          else obj.material.dispose();
+        }
+      }
+
+      // 3. Build 3D Extruded Nested Parts
+      const placedParts = activeJob?.placed_parts || [];
+      const partMaterial = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8, // glowing cyan / brushed silver metallic
+        metalness: 0.8,
+        roughness: 0.2,
+        emissive: 0x022535,
+        emissiveIntensity: 0.2
+      });
+
+      placedParts.forEach(p => {
+        const pw = Number(p.width) || 100;
+        const ph = Number(p.height) || 80;
+        const px = Number(p.x) || 0;
+        const py = Number(p.y) || 0;
+
+        if (p.shape_type === 'circle' && (!p.holes || p.holes.length === 0)) {
+          // Circle part without holes: use THREE.CylinderGeometry
+          const radius = (p.radius !== undefined && p.radius > 0) ? Number(p.radius) : (pw / 2);
+          const cylGeom = new THREE.CylinderGeometry(radius, radius, sheetThick, 36);
+          const cylMesh = new THREE.Mesh(cylGeom, partMaterial);
+          cylMesh.castShadow = true;
+          cylMesh.receiveShadow = true;
+
+          const cx = px + (p.width ? pw / 2 : radius);
+          const cz = py + (p.height ? ph / 2 : radius);
+          cylMesh.position.set(cx, sheetThick / 2, cz);
+
+          // Subtle cyan edge outline
+          const edgeGeom = new THREE.EdgesGeometry(cylGeom);
+          const edgeLine = new THREE.LineSegments(
+            edgeGeom,
+            new THREE.LineBasicMaterial({ color: 0x00f2fe, linewidth: 1, transparent: true, opacity: 0.85 })
+          );
+          cylMesh.add(edgeLine);
+
+          // Floating part billboard label
+          const label = createBillboardTextSprite(`${p.name || 'Part'} (#${p.cut_order || 1})`, '#00f2fe');
+          label.scale.set(40, 10, 1);
+          label.position.set(cx, sheetThick + 7, cz);
+          group.add(label);
+
+          group.add(cylMesh);
+        } else {
+          // Polygon, rectangle, flange, l_shape, or circle with inner holes: build THREE.Shape
+          const shape = new THREE.Shape();
+
+          if (p.vertices && Array.isArray(p.vertices) && p.vertices.length >= 3) {
+            const v0 = p.vertices[0];
+            const startX = Array.isArray(v0) ? Number(v0[0]) : Number(v0.x);
+            const startY = Array.isArray(v0) ? Number(v0[1]) : Number(v0.y);
+            shape.moveTo(startX, startY);
+
+            for (let i = 1; i < p.vertices.length; i++) {
+              const vi = p.vertices[i];
+              const vx = Array.isArray(vi) ? Number(vi[0]) : Number(vi.x);
+              const vy = Array.isArray(vi) ? Number(vi[1]) : Number(vi.y);
+              shape.lineTo(vx, vy);
+            }
+            shape.closePath();
+          } else if (p.shape_type === 'circle') {
+            const cx = px + (pw / 2);
+            const cy = py + (ph / 2);
+            const r = (p.radius !== undefined && p.radius > 0) ? Number(p.radius) : (pw / 2);
+            shape.absarc(cx, cy, r, 0, Math.PI * 2, false);
+          } else {
+            // Rectangle fallback
+            shape.moveTo(px, py);
+            shape.lineTo(px + pw, py);
+            shape.lineTo(px + pw, py + ph);
+            shape.lineTo(px, py + ph);
+            shape.closePath();
+          }
+
+          // Punch inner holes using shape.holes.push(...)
+          if (p.holes && Array.isArray(p.holes) && p.holes.length > 0) {
+            p.holes.forEach(hole => {
+              if (hole.vertices && Array.isArray(hole.vertices) && hole.vertices.length >= 3) {
+                const holePath = new THREE.Path();
+                const hv0 = hole.vertices[0];
+                holePath.moveTo(Array.isArray(hv0) ? Number(hv0[0]) : Number(hv0.x), Array.isArray(hv0) ? Number(hv0[1]) : Number(hv0.y));
+                for (let j = 1; j < hole.vertices.length; j++) {
+                  const hvi = hole.vertices[j];
+                  holePath.lineTo(Array.isArray(hvi) ? Number(hvi[0]) : Number(hvi.x), Array.isArray(hvi) ? Number(hvi[1]) : Number(hvi.y));
+                }
+                holePath.closePath();
+                shape.holes.push(holePath);
+              } else {
+                const holePath = new THREE.Path();
+                const hx = (hole.x !== undefined) ? Number(hole.x) : (px + pw / 2);
+                const hy = (hole.y !== undefined) ? Number(hole.y) : (py + ph / 2);
+                const hr = (hole.radius !== undefined) ? Number(hole.radius) : ((hole.r !== undefined) ? Number(hole.r) : 5.0);
+                holePath.absarc(hx, hy, hr, 0, Math.PI * 2, true);
+                shape.holes.push(holePath);
+              }
+            });
+          }
+
+          // Extrude using THREE.ExtrudeGeometry with height = sheet.thickness
+          const extrudeSettings = {
+            depth: sheetThick,
+            bevelEnabled: true,
+            bevelSegments: 2,
+            steps: 1,
+            bevelSize: Math.min(0.4, sheetThick * 0.05),
+            bevelThickness: Math.min(0.4, sheetThick * 0.05)
+          };
+
+          let extrudeGeom;
+          try {
+            extrudeGeom = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+          } catch (e) {
+            console.warn("ExtrudeGeometry bevel fallback for part:", p.name, e);
+            extrudeGeom = new THREE.ExtrudeGeometry(shape, { depth: sheetThick, bevelEnabled: false });
+          }
+
+          const partMesh = new THREE.Mesh(extrudeGeom, partMaterial);
+          partMesh.castShadow = true;
+          partMesh.receiveShadow = true;
+
+          // Rotate around X by -Math.PI / 2 so 2D (x, y) becomes Three.js (X, Z) and depth extends along +Y
+          partMesh.rotation.x = -Math.PI / 2;
+          partMesh.position.set(0, 0, 0);
+
+          // Glowing edge lines
+          const edgeGeom = new THREE.EdgesGeometry(extrudeGeom);
+          const edgeLine = new THREE.LineSegments(
+            edgeGeom,
+            new THREE.LineBasicMaterial({ color: 0x00f2fe, linewidth: 1, transparent: true, opacity: 0.85 })
+          );
+          partMesh.add(edgeLine);
+
+          group.add(partMesh);
+
+          // Floating part billboard label
+          const midX = px + pw / 2;
+          const midZ = py + ph / 2;
+          const label = createBillboardTextSprite(`${p.name || 'Part'} (#${p.cut_order || 1})`, '#00f2fe');
+          label.scale.set(40, 10, 1);
+          label.position.set(midX, sheetThick + 7, midZ);
+          group.add(label);
+        }
+      });
+
+      // 4. Render Unplaced Parts Off-Sheet in Red Warning Wireframe
+      const unplacedParts = activeJob?.unplaced_parts || [];
+      if (unplacedParts.length > 0) {
+        const offX = sheetW + 40;
+        let curZ = 15;
+
+        const maxUpW = Math.max(...unplacedParts.map(u => Number(u.width) || 80), 120);
+        const totalUpDepth = unplacedParts.reduce((acc, u) => acc + (Number(u.height) || 60) + 25, 20);
+
+        // Quarantine zone boundary platform
+        const qGeom = new THREE.BoxGeometry(maxUpW + 30, 2, totalUpDepth);
+        const qMat = new THREE.MeshBasicMaterial({
+          color: 0xef4444,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.35
+        });
+        const qBase = new THREE.Mesh(qGeom, qMat);
+        qBase.position.set(offX + maxUpW / 2, -1, curZ + totalUpDepth / 2 - 10);
+        group.add(qBase);
+
+        // Quarantine Header Billboard
+        const qHeader = createBillboardTextSprite(`⚠️ QUARANTINE (${unplacedParts.length} REJECTED)`, '#ef4444', 'rgba(40, 10, 15, 0.95)');
+        qHeader.scale.set(65, 15, 1);
+        qHeader.position.set(offX + maxUpW / 2, sheetThick + 25, curZ - 8);
+        group.add(qHeader);
+
+        unplacedParts.forEach(up => {
+          const upW = Number(up.width) || 80;
+          const upH = Number(up.height) || 60;
+
+          let unplacedGeom;
+          if (up.shape_type === 'circle') {
+            unplacedGeom = new THREE.CylinderGeometry(upW / 2, upW / 2, sheetThick, 24);
+          } else {
+            unplacedGeom = new THREE.BoxGeometry(upW, sheetThick, upH);
+          }
+
+          const wireMat = new THREE.MeshBasicMaterial({
+            color: 0xef4444,
+            wireframe: true
+          });
+          const wireMesh = new THREE.Mesh(unplacedGeom, wireMat);
+
+          const fillMat = new THREE.MeshBasicMaterial({
+            color: 0xef4444,
+            transparent: true,
+            opacity: 0.15,
+            depthWrite: false
+          });
+          const fillMesh = new THREE.Mesh(unplacedGeom.clone(), fillMat);
+
+          const px = offX + upW / 2 + 10;
+          const pz = curZ + upH / 2;
+          const py = sheetThick / 2;
+
+          wireMesh.position.set(px, py, pz);
+          fillMesh.position.set(px, py, pz);
+
+          group.add(wireMesh);
+          group.add(fillMesh);
+
+          // Rejection warning label
+          const upLabel = createBillboardTextSprite(`[REJECTED] ${up.name || 'Part'}`, '#f87171', 'rgba(40, 10, 15, 0.9)');
+          upLabel.scale.set(48, 11, 1);
+          upLabel.position.set(px, sheetThick + 10, pz);
+          group.add(upLabel);
+
+          curZ += upH + 25;
+        });
+      }
+
+      // Render immediate frame
+      if (AppState.three.renderer && AppState.three.scene && AppState.three.camera) {
+        AppState.three.renderer.render(AppState.three.scene, AppState.three.camera);
+      }
+    }
+
+    // Expose on window for external / subagent invocation
+    window.render3DPartsAndStock = render3DPartsAndStock;
+
+    /**
+     * Switch View Mode ('2d' or '3d'):
+     * - '2d': displays #canvas-container, hides #three-container and #sim-hud, triggers Paper.js view update.
+     * - '3d': hides #canvas-container, shows #three-container and #sim-hud, triggers Three.js render and resize.
+     */
+    function switchViewMode(mode) {
+      const btn2d = document.getElementById('btn-mode-2d');
+      const btn3d = document.getElementById('btn-mode-3d');
+      const canvasContainer = document.getElementById('canvas-container');
+      const threeContainer = document.getElementById('three-container');
+      const simHud = document.getElementById('sim-hud');
+
+      if (mode === '2d') {
+        AppState.viewMode = '2d';
+
+        // Update mode button styles
+        if (btn2d) btn2d.className = 'px-2.5 py-0.5 text-[10px] font-bold rounded bg-cyan-500 text-slate-950 transition flex items-center gap-1 shadow';
+        if (btn3d) btn3d.className = 'px-2.5 py-0.5 text-[10px] font-bold rounded text-slate-400 hover:text-white transition flex items-center gap-1';
+
+        // Show 2D, hide 3D
+        if (canvasContainer) canvasContainer.classList.remove('hidden');
+        if (threeContainer) threeContainer.classList.add('hidden');
+        if (simHud) {
+          simHud.classList.add('hidden');
+          simHud.classList.remove('flex');
+        }
+
+        // Trigger Paper.js redraw
+        if (window.paper && paper.view) {
+          paper.view.update();
+          paper.view.draw();
+        }
+
+      } else if (mode === '3d') {
+        AppState.viewMode = '3d';
+
+        // Update mode button styles
+        if (btn3d) btn3d.className = 'px-2.5 py-0.5 text-[10px] font-bold rounded bg-cyan-500 text-slate-950 transition flex items-center gap-1 shadow';
+        if (btn2d) btn2d.className = 'px-2.5 py-0.5 text-[10px] font-bold rounded text-slate-400 hover:text-white transition flex items-center gap-1';
+
+        // Hide 2D, show 3D and floating simulation HUD
+        if (canvasContainer) canvasContainer.classList.add('hidden');
+        if (threeContainer) threeContainer.classList.remove('hidden');
+        if (simHud) {
+          simHud.classList.remove('hidden');
+          simHud.classList.add('flex');
+        }
+
+        // Ensure Three.js is initialized
+        if (!AppState.three.initialized) {
+          initThreeJS();
+        } else {
+          buildMachineBed();
+          if (!AppState.simulation.toolheadGroup) buildSpindleToolhead();
+          if (!AppState.simulation.rapidLineSegments && !AppState.simulation.cutLineSegments) update3DToolpath();
+        }
+
+        // Render 3D Stock Material Plate and Extruded Nested Parts
+        render3DPartsAndStock(AppState.jobData);
+
+        // Ensure correct viewport proportions without distortion
+        handleThreeResize();
+
+        // Render immediate frame
+        if (AppState.three.renderer && AppState.three.scene && AppState.three.camera) {
+          AppState.three.renderer.render(AppState.three.scene, AppState.three.camera);
+        }
+      }
+    }
+
+    /**
+     * Handles window or container resize:
+     * Keeps camera aspect ratio updated and sizes the WebGL renderer without distortion.
+     */
+    function handleThreeResize() {
+      if (!AppState.three.renderer || !AppState.three.camera) return;
+      const container = document.getElementById('three-container');
+      if (!container) return;
+
+      const parent = container.parentElement;
+      const width = container.clientWidth || parent?.clientWidth || window.innerWidth;
+      const height = container.clientHeight || parent?.clientHeight || window.innerHeight;
+
+      if (width > 0 && height > 0) {
+        AppState.three.camera.aspect = width / height;
+        AppState.three.camera.updateProjectionMatrix();
+        AppState.three.renderer.setSize(width, height, true);
+        AppState.three.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      }
+    }
+
+    // =========================================================================
+    // 3D G-CODE TOOLPATH VISUALIZER & SPINDLE SIMULATION ENGINE
+    // =========================================================================
+
+    /**
+     * Constructs the 3D Spindle Toolhead Assembly:
+     * - Dark steel spindle body / gantry shaft
+     * - Machined steel collet cylinder with hexagonal ER nut collar
+     * - High-polish chrome conical cutter / laser nozzle
+     * - Glowing orange tip with radiant halo and dynamic point light
+     */
+    function buildSpindleToolhead() {
+      const scene = AppState.three.scene;
+      if (!scene) return;
+
+      if (AppState.simulation.toolheadGroup) {
+        scene.remove(AppState.simulation.toolheadGroup);
+        AppState.simulation.toolheadGroup.traverse(child => {
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) {
+            if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+            else child.material.dispose();
+          }
+        });
+      }
+
+      const group = new THREE.Group();
+      group.name = "SpindleToolhead";
+
+      // 1. Spindle Body / Gantry Mount Shaft (Dark structural steel, Y=36 to Y=80)
+      const shaftGeom = new THREE.CylinderGeometry(14, 14, 44, 32);
+      shaftGeom.translate(0, 58, 0);
+      const shaftMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.85,
+        roughness: 0.35
+      });
+      const shaftMesh = new THREE.Mesh(shaftGeom, shaftMat);
+      shaftMesh.castShadow = true;
+      group.add(shaftMesh);
+
+      // 2. Steel Collet Cylinder (Machined steel chuck, Y=18 to Y=36)
+      const colletGeom = new THREE.CylinderGeometry(9, 9, 18, 32);
+      colletGeom.translate(0, 27, 0);
+      const colletMat = new THREE.MeshStandardMaterial({
+        color: 0x475569,
+        metalness: 0.92,
+        roughness: 0.22
+      });
+      const colletMesh = new THREE.Mesh(colletGeom, colletMat);
+      colletMesh.castShadow = true;
+      group.add(colletMesh);
+
+      // Hexagonal ER Collet Nut Collar (Y=16 to Y=24)
+      const nutGeom = new THREE.CylinderGeometry(11.5, 11.5, 8, 6);
+      nutGeom.translate(0, 20, 0);
+      const nutMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        metalness: 0.95,
+        roughness: 0.28
+      });
+      const nutMesh = new THREE.Mesh(nutGeom, nutMat);
+      nutMesh.castShadow = true;
+      group.add(nutMesh);
+
+      // 3. Chrome Conical Cutter / Laser Nozzle (Tapering cone from Y=2 to Y=18)
+      const nozzleGeom = new THREE.CylinderGeometry(8.5, 1.2, 16, 32);
+      nozzleGeom.translate(0, 10, 0);
+      const nozzleMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        metalness: 0.98,
+        roughness: 0.08
+      });
+      const nozzleMesh = new THREE.Mesh(nozzleGeom, nozzleMat);
+      nozzleMesh.castShadow = true;
+      group.add(nozzleMesh);
+
+      // 4. Glowing Orange Tip (Y=0 to Y=2)
+      const tipGeom = new THREE.CylinderGeometry(1.2, 0.15, 2, 24);
+      tipGeom.translate(0, 1, 0);
+      const tipMat = new THREE.MeshBasicMaterial({
+        color: 0xff6600
+      });
+      const tipMesh = new THREE.Mesh(tipGeom, tipMat);
+      group.add(tipMesh);
+
+      // Tip glowing halo sphere
+      const haloGeom = new THREE.SphereGeometry(1.4, 16, 16);
+      haloGeom.translate(0, 0.7, 0);
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0xff7700,
+        transparent: true,
+        opacity: 0.55
+      });
+      group.add(new THREE.Mesh(haloGeom, haloMat));
+
+      // Dynamic cutting point light at the tip
+      const tipLight = new THREE.PointLight(0xff6600, 1.2, 50);
+      tipLight.position.set(0, 0.8, 0);
+      group.add(tipLight);
+
+      AppState.simulation.toolheadGroup = group;
+      AppState.simulation.tipLight = tipLight;
+      AppState.simulation.tipMat = tipMat;
+
+      // Position toolhead at safe initial retract height
+      const initialPos = AppState.three.cncToThree(0, 0, 5.0);
+      group.position.copy(initialPos);
+      scene.add(group);
+      console.log("[PathForge 3D] Spindle Toolhead constructed and mounted successfully.");
+    }
+
+    /**
+     * Parses standard G-Code text into 3D vector points, line segments, and waypoints:
+     * - Rapid moves (Z > 0) -> rapidPositions (red dashed lines)
+     * - Cutting feed moves (Z <= 0) -> cutPositions (glowing cyan lines)
+     * - Supports G0, G1, G2 (CW arc), G3 (CCW arc), G90/G91, and modal states
+     */
+    function parseGCode(text) {
+      const lines = (text || '').split(/\r?\n/);
+      const rapidPositions = [];
+      const cutPositions = [];
+      const waypoints = [];
+
+      const defaultRetractZ = parseFloat(document.getElementById('cam-retract-z')?.value) || 5.0;
+      const defaultCutZ = -(parseFloat(document.getElementById('cam-pass-depth')?.value) || 2.0);
+      const defaultFeed = parseFloat(document.getElementById('cam-feed')?.value) || 1200;
+
+      let curX = 0;
+      let curY = 0;
+      let curZ = defaultRetractZ;
+      let isAbsolute = true;
+      let motionMode = 'G0';
+      let feedRate = defaultFeed;
+      let totalDistance = 0;
+
+      // Add initial origin waypoint
+      waypoints.push({ cncX: curX, cncY: curY, cncZ: curZ, isRapid: true, feed: feedRate });
+
+      for (let rawLine of lines) {
+        // Strip parenthetical comments & semicolon comments
+        let line = rawLine.replace(/\(.*?\)/g, '').replace(/;.*$/, '').trim();
+        if (!line) continue;
+
+        // Tokenize words (e.g. G0, X100.5, Y50.2, Z-2.0, I10, J0, F1200)
+        const tokens = {};
+        const regex = /([A-Z])\s*([-+]?[0-9]*\.?[0-9]+)/gi;
+        let match;
+        while ((match = regex.exec(line)) !== null) {
+          tokens[match[1].toUpperCase()] = parseFloat(match[2]);
+        }
+
+        if (tokens['G'] !== undefined) {
+          const g = Math.round(tokens['G']);
+          if (g === 0) motionMode = 'G0';
+          else if (g === 1) motionMode = 'G1';
+          else if (g === 2) motionMode = 'G2';
+          else if (g === 3) motionMode = 'G3';
+          else if (g === 90) isAbsolute = true;
+          else if (g === 91) isAbsolute = false;
+        }
+
+        if (tokens['F'] !== undefined) {
+          feedRate = tokens['F'];
+        }
+
+        const hasX = tokens['X'] !== undefined;
+        const hasY = tokens['Y'] !== undefined;
+        const hasZ = tokens['Z'] !== undefined;
+
+        if (!hasX && !hasY && !hasZ && motionMode !== 'G2' && motionMode !== 'G3') {
+          continue;
+        }
+
+        let targetX = hasX ? (isAbsolute ? tokens['X'] : curX + tokens['X']) : curX;
+        let targetY = hasY ? (isAbsolute ? tokens['Y'] : curY + tokens['Y']) : curY;
+        let targetZ = curZ;
+
+        if (hasZ) {
+          targetZ = isAbsolute ? tokens['Z'] : curZ + tokens['Z'];
+        } else {
+          // If 2D G-code without explicit Z words:
+          if (motionMode === 'G0' && curZ <= 0) targetZ = defaultRetractZ;
+          else if ((motionMode === 'G1' || motionMode === 'G2' || motionMode === 'G3') && curZ > 0) targetZ = defaultCutZ;
+        }
+
+        // Linear moves (G0 Rapid & G1 Linear Feed Cut)
+        if (motionMode === 'G0' || motionMode === 'G1') {
+          if (Math.abs(curX - targetX) > 0.0001 || Math.abs(curY - targetY) > 0.0001 || Math.abs(curZ - targetZ) > 0.0001) {
+            const isRapid = (motionMode === 'G0') || (curZ > 0 && targetZ > 0);
+            const segDist = Math.hypot(targetX - curX, targetY - curY, targetZ - curZ);
+            totalDistance += segDist;
+
+            const p1 = AppState.three.cncToThree(curX, curY, curZ);
+            const p2 = AppState.three.cncToThree(targetX, targetY, targetZ);
+
+            if (isRapid) {
+              rapidPositions.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
+            } else {
+              cutPositions.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
+            }
+
+            waypoints.push({
+              cncX: targetX,
+              cncY: targetY,
+              cncZ: targetZ,
+              isRapid: isRapid,
+              feed: feedRate
+            });
+
+            curX = targetX;
+            curY = targetY;
+            curZ = targetZ;
+          }
+        }
+        // Circular arc interpolation (G2 Clockwise & G3 Counter-Clockwise)
+        else if (motionMode === 'G2' || motionMode === 'G3') {
+          const isCW = (motionMode === 'G2');
+          let iVal = tokens['I'] || 0;
+          let jVal = tokens['J'] || 0;
+          let rVal = tokens['R'];
+
+          let centerX, centerY, radius;
+          if (rVal !== undefined) {
+            const dx = (targetX - curX) / 2;
+            const dy = (targetY - curY) / 2;
+            const d = Math.hypot(dx, dy);
+            if (d > 0 && Math.abs(rVal) >= d) {
+              const h = Math.sqrt(rVal * rVal - d * d);
+              const factor = (isCW ? 1 : -1) * (rVal > 0 ? -1 : 1);
+              centerX = curX + dx + factor * (-dy / d) * h;
+              centerY = curY + dy + factor * (dx / d) * h;
+              radius = Math.abs(rVal);
+            } else {
+              centerX = (curX + targetX) / 2;
+              centerY = (curY + targetY) / 2;
+              radius = d;
+            }
+          } else {
+            centerX = curX + iVal;
+            centerY = curY + jVal;
+            radius = Math.hypot(iVal, jVal);
+          }
+
+          let startAngle = Math.atan2(curY - centerY, curX - centerX);
+          let endAngle = Math.atan2(targetY - centerY, targetX - centerX);
+
+          let sweep;
+          if (Math.abs(curX - targetX) < 0.001 && Math.abs(curY - targetY) < 0.001) {
+            sweep = isCW ? -2 * Math.PI : 2 * Math.PI;
+          } else {
+            if (isCW) {
+              while (endAngle >= startAngle) endAngle -= 2 * Math.PI;
+              sweep = endAngle - startAngle;
+            } else {
+              while (endAngle <= startAngle) endAngle += 2 * Math.PI;
+              sweep = endAngle - startAngle;
+            }
+          }
+
+          const numSteps = Math.max(12, Math.min(64, Math.ceil(Math.abs(sweep) * radius / 1.5)));
+          let prevArcX = curX;
+          let prevArcY = curY;
+          let prevArcZ = curZ;
+
+          for (let s = 1; s <= numSteps; s++) {
+            const t = s / numSteps;
+            const angle = startAngle + t * sweep;
+            const arcX = centerX + radius * Math.cos(angle);
+            const arcY = centerY + radius * Math.sin(angle);
+            const arcZ = curZ + t * (targetZ - curZ);
+
+            const isRapid = (curZ > 0 && targetZ > 0);
+            const segDist = Math.hypot(arcX - prevArcX, arcY - prevArcY, arcZ - prevArcZ);
+            totalDistance += segDist;
+
+            const p1 = AppState.three.cncToThree(prevArcX, prevArcY, prevArcZ);
+            const p2 = AppState.three.cncToThree(arcX, arcY, arcZ);
+
+            if (isRapid) {
+              rapidPositions.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
+            } else {
+              cutPositions.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
+            }
+
+            waypoints.push({
+              cncX: arcX,
+              cncY: arcY,
+              cncZ: arcZ,
+              isRapid: isRapid,
+              feed: feedRate
+            });
+
+            prevArcX = arcX;
+            prevArcY = arcY;
+            prevArcZ = arcZ;
+          }
+
+          curX = targetX;
+          curY = targetY;
+          curZ = targetZ;
+        }
+      }
+
+      return {
+        rapidPositions,
+        cutPositions,
+        waypoints,
+        totalDistance
+      };
+    }
+
+    /**
+     * Generates standard CNC multi-part G-Code toolpath based on current sheet and parts
+     * for realistic interactive 3D visualization preview prior to nesting execution.
+     */
+    function generateDefaultGCode() {
+      const sheetW = parseFloat(document.getElementById('sheet-width')?.value) || 600;
+      const sheetH = parseFloat(document.getElementById('sheet-height')?.value) || 400;
+      const margin = parseFloat(document.getElementById('sheet-margin')?.value) || 10;
+      const passDepth = parseFloat(document.getElementById('cam-pass-depth')?.value) || 2.0;
+      const retractZ = parseFloat(document.getElementById('cam-retract-z')?.value) || 5.0;
+      const feed = parseFloat(document.getElementById('cam-feed')?.value) || 1200;
+
+      let gcode = `(PathForge 3D Kinematics Preview)\nG21\nG90\nG94 F${feed}\nG0 Z${retractZ.toFixed(3)}\n`;
+
+      const minX = margin;
+      const minY = margin;
+      const maxX = sheetW - margin;
+      const maxY = sheetH - margin;
+
+      // Stock outer perimeter squaring pass
+      gcode += `G0 X${minX.toFixed(1)} Y${minY.toFixed(1)}\n`;
+      gcode += `G1 Z-${passDepth.toFixed(3)} F300.0\n`;
+      gcode += `G1 X${maxX.toFixed(1)} Y${minY.toFixed(1)} F${feed}\n`;
+      gcode += `G1 X${maxX.toFixed(1)} Y${maxY.toFixed(1)}\n`;
+      gcode += `G1 X${minX.toFixed(1)} Y${maxY.toFixed(1)}\n`;
+      gcode += `G1 X${minX.toFixed(1)} Y${minY.toFixed(1)}\n`;
+      gcode += `G0 Z${retractZ.toFixed(3)}\n`;
+
+      // Parts from AppState.parts
+      let currentX = margin + 15;
+      let currentY = margin + 15;
+      let maxHeightInRow = 0;
+
+      const sampleList = (AppState.parts && AppState.parts.length > 0) ? AppState.parts : [
+        { name: 'Flange Plate', shape_type: 'flange', width: 120, height: 120, quantity: 2 },
+        { name: 'L-Bracket', shape_type: 'l_shape', width: 110, height: 90, quantity: 2 }
+      ];
+
+      sampleList.forEach(p => {
+        for (let q = 0; q < Math.min(p.quantity || 1, 3); q++) {
+          if (currentX + p.width > maxX - 10) {
+            currentX = margin + 15;
+            currentY += maxHeightInRow + 15;
+            maxHeightInRow = 0;
+          }
+          if (currentY + p.height > maxY - 10) break;
+
+          const px = currentX;
+          const py = currentY;
+          const pw = p.width;
+          const ph = p.height;
+          maxHeightInRow = Math.max(maxHeightInRow, ph);
+
+          if (p.shape_type === 'circle' || p.shape_type === 'flange') {
+            const rad = pw / 2;
+            const cx = px + rad;
+            const cy = py + rad;
+
+            // Inner center hole first (standard CNC convention)
+            if (p.shape_type === 'flange') {
+              const holeR = rad * 0.4;
+              gcode += `G0 X${cx.toFixed(1)} Y${(cy - holeR).toFixed(1)}\n`;
+              gcode += `G1 Z-${passDepth.toFixed(3)} F300.0\n`;
+              gcode += `G2 X${cx.toFixed(1)} Y${(cy - holeR).toFixed(1)} I0.0 J${holeR.toFixed(1)} F${feed}\n`;
+              gcode += `G0 Z${retractZ.toFixed(3)}\n`;
+            }
+
+            // Outer perimeter circle
+            gcode += `G0 X${cx.toFixed(1)} Y${(cy - rad).toFixed(1)}\n`;
+            gcode += `G1 Z-${passDepth.toFixed(3)} F300.0\n`;
+            gcode += `G2 X${cx.toFixed(1)} Y${(cy - rad).toFixed(1)} I0.0 J${rad.toFixed(1)} F${feed}\n`;
+            gcode += `G0 Z${retractZ.toFixed(3)}\n`;
+
+          } else if (p.shape_type === 'l_shape') {
+            const cutW = pw * 0.45;
+            const cutH = ph * 0.45;
+            gcode += `G0 X${px.toFixed(1)} Y${py.toFixed(1)}\n`;
+            gcode += `G1 Z-${passDepth.toFixed(3)} F300.0\n`;
+            gcode += `G1 X${(px + pw).toFixed(1)} Y${py.toFixed(1)} F${feed}\n`;
+            gcode += `G1 X${(px + pw).toFixed(1)} Y${(py + cutH).toFixed(1)}\n`;
+            gcode += `G1 X${(px + cutW).toFixed(1)} Y${(py + cutH).toFixed(1)}\n`;
+            gcode += `G1 X${(px + cutW).toFixed(1)} Y${(py + ph).toFixed(1)}\n`;
+            gcode += `G1 X${px.toFixed(1)} Y${(py + ph).toFixed(1)}\n`;
+            gcode += `G1 X${px.toFixed(1)} Y${py.toFixed(1)}\n`;
+            gcode += `G0 Z${retractZ.toFixed(3)}\n`;
+          } else {
+            gcode += `G0 X${px.toFixed(1)} Y${py.toFixed(1)}\n`;
+            gcode += `G1 Z-${passDepth.toFixed(3)} F300.0\n`;
+            gcode += `G1 X${(px + pw).toFixed(1)} Y${py.toFixed(1)} F${feed}\n`;
+            gcode += `G1 X${(px + pw).toFixed(1)} Y${(py + ph).toFixed(1)}\n`;
+            gcode += `G1 X${px.toFixed(1)} Y${(py + ph).toFixed(1)}\n`;
+            gcode += `G1 X${px.toFixed(1)} Y${py.toFixed(1)}\n`;
+            gcode += `G0 Z${retractZ.toFixed(3)}\n`;
+          }
+
+          currentX += pw + 15;
+        }
+      });
+
+      gcode += `G0 X0.0 Y0.0\nM30\n`;
+      return gcode;
+    }
+
+    /**
+     * Updates and rebuilds 3D G-Code Toolpath Visualizer:
+     * - Generates THREE.LineSegments for rapid transit moves (Z > 0) in red dashed lines
+     * - Generates THREE.LineSegments for cutting feed moves (Z <= 0) in glowing cyan lines
+     * - Synchronizes waypoints with kinematics simulation engine
+     */
+    function update3DToolpath(providedGcode) {
+      const scene = AppState.three.scene;
+      if (!scene) return;
+
+      // Dispose existing toolpath segments
+      if (AppState.simulation.rapidLineSegments) {
+        scene.remove(AppState.simulation.rapidLineSegments);
+        AppState.simulation.rapidLineSegments.geometry.dispose();
+        AppState.simulation.rapidLineSegments.material.dispose();
+        AppState.simulation.rapidLineSegments = null;
+      }
+      if (AppState.simulation.cutLineSegments) {
+        scene.remove(AppState.simulation.cutLineSegments);
+        AppState.simulation.cutLineSegments.geometry.dispose();
+        AppState.simulation.cutLineSegments.material.dispose();
+        AppState.simulation.cutLineSegments = null;
+      }
+      if (AppState.simulation.cutGlowSegments) {
+        scene.remove(AppState.simulation.cutGlowSegments);
+        AppState.simulation.cutGlowSegments.geometry.dispose();
+        AppState.simulation.cutGlowSegments.material.dispose();
+        AppState.simulation.cutGlowSegments = null;
+      }
+
+      let gcode = providedGcode || (AppState.jobData && AppState.jobData.gcode_preview) || generateDefaultGCode();
+
+      const parseResult = parseGCode(gcode);
+      AppState.simulation.waypoints = parseResult.waypoints;
+      AppState.simulation.totalDistance = parseResult.totalDistance;
+      AppState.simulation.currentGCode = gcode;
+
+      // 1. Rapid Transit Moves (Z > 0): Red dashed lines
+      if (parseResult.rapidPositions.length > 0) {
+        const rapidGeom = new THREE.BufferGeometry();
+        rapidGeom.setAttribute('position', new THREE.Float32BufferAttribute(parseResult.rapidPositions, 3));
+        const rapidMat = new THREE.LineDashedMaterial({
+          color: 0xef4444,
+          dashSize: 6,
+          gapSize: 3,
+          linewidth: 1.5,
+          transparent: true,
+          opacity: 0.85
+        });
+        const rapidSegments = new THREE.LineSegments(rapidGeom, rapidMat);
+        rapidSegments.computeLineDistances();
+        scene.add(rapidSegments);
+        AppState.simulation.rapidLineSegments = rapidSegments;
+      }
+
+      // 2. Cutting Feed Moves (Z <= 0): Glowing Cyan lines
+      if (parseResult.cutPositions.length > 0) {
+        const cutGeom = new THREE.BufferGeometry();
+        cutGeom.setAttribute('position', new THREE.Float32BufferAttribute(parseResult.cutPositions, 3));
+        const cutMat = new THREE.LineBasicMaterial({
+          color: 0x00f2fe,
+          linewidth: 2
+        });
+        const cutSegments = new THREE.LineSegments(cutGeom, cutMat);
+        scene.add(cutSegments);
+        AppState.simulation.cutLineSegments = cutSegments;
+
+        // Glowing cyan additive accent overlay
+        const glowMat = new THREE.LineBasicMaterial({
+          color: 0x00e5ff,
+          transparent: true,
+          opacity: 0.45,
+          blending: THREE.AdditiveBlending
+        });
+        const cutGlowSegments = new THREE.LineSegments(cutGeom, glowMat);
+        scene.add(cutGlowSegments);
+        AppState.simulation.cutGlowSegments = cutGlowSegments;
+      }
+
+      // Reset kinematics engine to starting waypoint
+      reset3DSimulation();
+      console.log(`[PathForge 3D] Toolpath built: ${parseResult.waypoints.length} waypoints, ${Math.round(parseResult.totalDistance)}mm total distance.`);
+    }
+
+    /**
+     * Kinematics Simulation Engine:
+     * Interpolates toolhead position smoothly along 3D toolpath waypoints.
+     * Updates DRO (#dro-x, #dro-y, #dro-z), Progress (#sim-progress-pct, #sim-progress-bar),
+     * and modulates toolhead plasma tip light during cutting.
+     */
+    function stepKinematics() {
+      if (!AppState.simulation.clock) {
+        AppState.simulation.clock = new THREE.Clock();
+      }
+      const dt = Math.min(AppState.simulation.clock.getDelta(), 0.1);
+
+      if (!AppState.simulation.isPlaying) return;
+      const waypoints = AppState.simulation.waypoints;
+      if (!waypoints || waypoints.length < 2) return;
+
+      const wp1 = waypoints[AppState.simulation.currentSegmentIndex + 1];
+      const nominalFeed = wp1.isRapid ? 3600 : (wp1.feed || 1200); // mm/min
+      const speed = (nominalFeed / 60) * AppState.simulation.speedMultiplier; // mm/s
+      let travel = speed * dt;
+
+      while (travel > 0 && AppState.simulation.currentSegmentIndex < waypoints.length - 1) {
+        const curWp0 = waypoints[AppState.simulation.currentSegmentIndex];
+        const curWp1 = waypoints[AppState.simulation.currentSegmentIndex + 1];
+        const segDist = Math.hypot(curWp1.cncX - curWp0.cncX, curWp1.cncY - curWp0.cncY, curWp1.cncZ - curWp0.cncZ);
+
+        if (segDist <= 0.0001) {
+          AppState.simulation.currentSegmentIndex++;
+          AppState.simulation.segmentT = 0;
+          continue;
+        }
+
+        const remainingSegDist = segDist * (1.0 - AppState.simulation.segmentT);
+        if (travel >= remainingSegDist) {
+          travel -= remainingSegDist;
+          AppState.simulation.completedDistance += remainingSegDist;
+          AppState.simulation.currentSegmentIndex++;
+          AppState.simulation.segmentT = 0;
+        } else {
+          AppState.simulation.segmentT += travel / segDist;
+          AppState.simulation.completedDistance += travel;
+          travel = 0;
+        }
+      }
+
+      // Check if simulation completed cycle
+      if (AppState.simulation.currentSegmentIndex >= waypoints.length - 1) {
+        AppState.simulation.currentSegmentIndex = Math.max(0, waypoints.length - 2);
+        AppState.simulation.segmentT = 1.0;
+        AppState.simulation.isPlaying = false;
+        onSimulationCompleted();
+      }
+
+      // Compute interpolated toolhead position
+      const segIdx = Math.min(AppState.simulation.currentSegmentIndex, waypoints.length - 2);
+      const curWp0 = waypoints[segIdx];
+      const curWp1 = waypoints[segIdx + 1];
+      const t = Math.max(0, Math.min(1, AppState.simulation.segmentT));
+
+      const curX = curWp0.cncX + (curWp1.cncX - curWp0.cncX) * t;
+      const curY = curWp0.cncY + (curWp1.cncY - curWp0.cncY) * t;
+      const curZ = curWp0.cncZ + (curWp1.cncZ - curWp0.cncZ) * t;
+
+      // Update 3D Spindle Toolhead Position
+      if (AppState.simulation.toolheadGroup) {
+        AppState.simulation.toolheadGroup.position.copy(AppState.three.cncToThree(curX, curY, curZ));
+      }
+
+      // Dynamic Cutting Light & Plasma Tip Glow Modulation
+      if (AppState.simulation.tipLight) {
+        if (curZ <= 0) {
+          // Cutting feed into stock: active plasma arc / frictional heat glow
+          AppState.simulation.tipLight.intensity = 1.8 + Math.sin(Date.now() * 0.035) * 0.5;
+          AppState.simulation.tipLight.color.setHex(0xff9900);
+          if (AppState.simulation.tipMat) AppState.simulation.tipMat.color.setHex(0xffaa00);
+        } else {
+          // Rapid clearance above stock: idle standby glow
+          AppState.simulation.tipLight.intensity = 0.35;
+          AppState.simulation.tipLight.color.setHex(0xff4400);
+          if (AppState.simulation.tipMat) AppState.simulation.tipMat.color.setHex(0xff5500);
+        }
+      }
+
+      // Update Digital Readout (DRO)
+      AppState.three.updateDRO(curX, curY, curZ);
+
+      // Update Simulation Progress Bar & Percentage
+      const pct = AppState.simulation.totalDistance > 0 ? (AppState.simulation.completedDistance / AppState.simulation.totalDistance) * 100 : 0;
+      const clampedPct = Math.min(100, Math.max(0, Math.round(pct)));
+      const pctEl = document.getElementById('sim-progress-pct');
+      const barEl = document.getElementById('sim-progress-bar');
+      if (pctEl) pctEl.innerText = `${clampedPct}%`;
+      if (barEl) barEl.style.width = `${clampedPct}%`;
+    }
+
+    /**
+     * Toggles 3D Kinematics Simulation Play / Pause
+     */
+    function toggle3DSimulation() {
+      if (!AppState.three.initialized) {
+        initThreeJS();
+      }
+      if (!AppState.simulation.waypoints || AppState.simulation.waypoints.length < 2) {
+        update3DToolpath();
+      }
+      if (!AppState.simulation.waypoints || AppState.simulation.waypoints.length < 2) return;
+
+      // If at end of toolpath, rewind to beginning
+      if (AppState.simulation.currentSegmentIndex >= AppState.simulation.waypoints.length - 2 && AppState.simulation.segmentT >= 1.0) {
+        reset3DSimulation();
+      }
+
+      AppState.simulation.isPlaying = !AppState.simulation.isPlaying;
+      if (AppState.simulation.clock) AppState.simulation.clock.getDelta();
+      updateSimControlsUI();
+    }
+
+    /**
+     * Resets 3D Kinematics Simulation to start
+     */
+    function reset3DSimulation() {
+      AppState.simulation.isPlaying = false;
+      AppState.simulation.currentSegmentIndex = 0;
+      AppState.simulation.segmentT = 0;
+      AppState.simulation.completedDistance = 0;
+
+      if (AppState.simulation.waypoints && AppState.simulation.waypoints.length > 0) {
+        const wp0 = AppState.simulation.waypoints[0];
+        if (AppState.simulation.toolheadGroup) {
+          AppState.simulation.toolheadGroup.position.copy(AppState.three.cncToThree(wp0.cncX, wp0.cncY, wp0.cncZ));
+        }
+        AppState.three.updateDRO(wp0.cncX, wp0.cncY, wp0.cncZ);
+      } else {
+        if (AppState.simulation.toolheadGroup) {
+          AppState.simulation.toolheadGroup.position.copy(AppState.three.cncToThree(0, 0, 5.0));
+        }
+        AppState.three.updateDRO(0, 0, 5.0);
+      }
+
+      const pill = document.getElementById('sim-status-pill');
+      if (pill) {
+        pill.innerText = "READY";
+        pill.className = "text-[9px] bg-industrial-800 text-slate-400 px-1.5 py-0.5 rounded";
+      }
+      const btn = document.getElementById('btn-sim-play');
+      if (btn) {
+        btn.innerHTML = '<i class="ph-bold ph-play" id="sim-play-icon"></i> Play Sim';
+        btn.className = "flex-1 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold py-1.5 rounded transition flex items-center justify-center gap-1 text-[11px]";
+      }
+      const pctEl = document.getElementById('sim-progress-pct');
+      const barEl = document.getElementById('sim-progress-bar');
+      if (pctEl) pctEl.innerText = '0%';
+      if (barEl) barEl.style.width = '0%';
+    }
+
+    /**
+     * Updates simulation speed multiplier (1x, 2x, 5x, 15x)
+     */
+    function updateSimSpeed() {
+      const sel = document.getElementById('sim-speed');
+      if (sel) {
+        AppState.simulation.speedMultiplier = parseFloat(sel.value) || 5;
+      }
+    }
+
+    /**
+     * Updates Play/Pause button and status pill UI
+     */
+    function updateSimControlsUI() {
+      const btn = document.getElementById('btn-sim-play');
+      const pill = document.getElementById('sim-status-pill');
+      if (!btn || !pill) return;
+
+      if (AppState.simulation.isPlaying) {
+        btn.innerHTML = '<i class="ph-bold ph-pause" id="sim-play-icon"></i> Pause Sim';
+        btn.className = 'flex-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-1.5 rounded transition flex items-center justify-center gap-1 text-[11px]';
+        pill.innerText = 'RUNNING';
+        pill.className = 'text-[9px] bg-cyan-950 text-cyan-400 border border-cyan-500/40 px-1.5 py-0.5 rounded font-bold animate-pulse';
+      } else {
+        btn.innerHTML = '<i class="ph-bold ph-play" id="sim-play-icon"></i> Resume Sim';
+        btn.className = 'flex-1 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold py-1.5 rounded transition flex items-center justify-center gap-1 text-[11px]';
+        pill.innerText = 'PAUSED';
+        pill.className = 'text-[9px] bg-amber-950 text-amber-400 border border-amber-500/40 px-1.5 py-0.5 rounded font-bold';
+      }
+    }
+
+    /**
+     * Triggered when simulation completes full toolpath cycle
+     */
+    function onSimulationCompleted() {
+      const pill = document.getElementById('sim-status-pill');
+      if (pill) {
+        pill.innerText = 'COMPLETED';
+        pill.className = 'text-[9px] bg-emerald-950 text-emerald-400 border border-emerald-500/40 px-1.5 py-0.5 rounded font-bold';
+      }
+      const btn = document.getElementById('btn-sim-play');
+      if (btn) {
+        btn.innerHTML = '<i class="ph-bold ph-arrow-counter-clockwise" id="sim-play-icon"></i> Restart Sim';
+        btn.className = 'flex-1 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold py-1.5 rounded transition flex items-center justify-center gap-1 text-[11px]';
+      }
+    }
+
+    async function handleSTLUpload(event) {
+      const fileInput = document.getElementById('stl-file-input');
+      const file = (event && event.target && event.target.files && event.target.files[0]) || (fileInput && fileInput.files && fileInput.files[0]);
+      if (!file) return;
+
+      const statusEl = document.getElementById('stl-upload-status');
+      if (statusEl) {
+        statusEl.classList.remove('hidden');
+        statusEl.className = "text-[10px] text-cyan-300 text-center mt-1.5 flex items-center justify-center gap-1.5 bg-cyan-950/30 border border-cyan-500/30 rounded py-1 px-2";
+        statusEl.innerHTML = `<i class="ph-bold ph-spinner animate-spin text-cyan-400"></i> Slicing 3D STL: <span class="font-bold text-white">${file.name}</span>...`;
+      }
+
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+
+        const res = await fetch('/api/upload-stl', {
+          method: 'POST',
+          body: formData
+        });
+
+        if (!res.ok) {
+          let errDetail = `Server returned status ${res.status}`;
+          try {
+            const errJson = await res.json();
+            if (errJson && errJson.detail) errDetail = errJson.detail;
+          } catch (_) {}
+          throw new Error(errDetail);
+        }
+
+        const data = await res.json();
+        const part = data.part;
+        if (!part) {
+          throw new Error("Invalid response format: missing 'part' profile.");
+        }
+
+        // Append to parts queue
+        AppState.parts.push(part);
+
+        // Rerender parts list & 2D CAD canvas
+        renderPartsList();
+        drawSheetCAD();
+        if (AppState.jobData) {
+          renderNestingResultsOnCAD(AppState.jobData);
+        }
+
+        // Display confirmation message
+        if (statusEl) {
+          statusEl.className = "text-[10px] text-emerald-400 text-center mt-1.5 flex items-center justify-center gap-1.5 bg-emerald-950/30 border border-emerald-500/40 rounded py-1 px-2 font-medium";
+          statusEl.innerHTML = `<i class="ph-bold ph-check-circle text-emerald-400"></i> ${data.message || `Extracted 2D profile for ${part.name} (${part.width}x${part.height}mm)`}`;
+        }
+
+        console.log(`[PathForge STL] Successfully processed and added 3D part: ${part.name}`, part);
+
+      } catch (err) {
+        console.error("[PathForge STL] Slicing error:", err);
+        if (statusEl) {
+          statusEl.className = "text-[10px] text-rose-400 text-center mt-1.5 flex items-center justify-center gap-1.5 bg-rose-950/30 border border-rose-500/40 rounded py-1 px-2";
+          statusEl.innerHTML = `<i class="ph-bold ph-warning-circle text-rose-400"></i> ${err.message || "Failed to process STL"}`;
+        }
+      } finally {
+        if (fileInput) {
+          fileInput.value = '';
+        }
+      }
+    }
+
+    /**
+     * =========================================================================
+     * TRUE 3D SURFACE RELIEF CARVING & STL MESH RENDERER
+     * Zero 2D silhouette flattening! Renders the exact 3D STL mesh on the bed
+     * and compiles 3-axis (X, Y, Z) continuous surface toolpaths.
+     * =========================================================================
+     */
+
+    AppState.three.reliefMesh = null;
+
+    function render3DReliefMeshFromSTL(stlUrl, targetWidth, targetHeight, targetDepth, originX, originY) {
+      const scene = AppState.three.scene;
+      if (!scene) return;
+
+      // Remove existing 3D relief mesh if present
+      if (AppState.three.reliefMesh) {
+        scene.remove(AppState.three.reliefMesh);
+        if (AppState.three.reliefMesh.geometry) AppState.three.reliefMesh.geometry.dispose();
+        if (AppState.three.reliefMesh.material) AppState.three.reliefMesh.material.dispose();
+        AppState.three.reliefMesh = null;
+      }
+
+      if (typeof THREE.STLLoader === 'undefined') {
+        console.warn("[PathForge 3D] THREE.STLLoader not loaded. Waiting...");
+        return;
+      }
+
+      const loader = new THREE.STLLoader();
+      loader.load(
+        stlUrl,
+        function(geometry) {
+          geometry.computeVertexNormals();
+          geometry.computeBoundingBox();
+
+          const bbox = geometry.boundingBox;
+          const currentW = bbox.max.x - bbox.min.x;
+          const currentH = bbox.max.y - bbox.min.y;
+          const currentD = bbox.max.z - bbox.min.z;
+
+          // Scale uniformly to requested dimensions
+          const scaleX = targetWidth / Math.max(currentW, 1e-4);
+          const scaleY = targetHeight / Math.max(currentH, 1e-4);
+          const uniformScale = Math.min(scaleX, scaleY);
+          const scaleZ = targetDepth / Math.max(currentD, 1e-4);
+
+          geometry.scale(uniformScale, uniformScale, scaleZ);
+          geometry.computeBoundingBox();
+
+          // Authentic Antique Gold / Bronze Sculptural Material
+          const material = new THREE.MeshStandardMaterial({
+            color: 0xdfa138,        // Imperial Gold / Bronze
+            metalness: 0.72,
+            roughness: 0.28,
+            envMapIntensity: 1.2,
+            flatShading: false,
+          });
+
+          const mesh = new THREE.Mesh(geometry, material);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+
+          const sheetThick = parseFloat(document.getElementById('sheet-thickness')?.value) || 6.0;
+          mesh.rotation.x = -Math.PI / 2; // Orient STL Z up
+          mesh.position.set(originX, sheetThick, originY + targetHeight);
+
+          scene.add(mesh);
+          AppState.three.reliefMesh = mesh;
+
+          // Position camera to focus on the 3D relief
+          if (AppState.three.controls) {
+            AppState.three.controls.target.set(originX + targetWidth/2, sheetThick, originY + targetHeight/2);
+            AppState.three.camera.position.set(originX + targetWidth/2, sheetThick + 180, originY + targetHeight + 160);
+            AppState.three.controls.update();
+          }
+
+          console.log(`[PathForge 3D] Real 3D STL Mesh loaded and mounted at (${originX}, ${originY})`);
+        },
+        undefined,
+        function(err) {
+          console.error("[PathForge 3D] Failed to load 3D STL mesh:", err);
+        }
+      );
+    }
+
+    async function loadAndCarve3DGanesh() {
+      const banner = document.getElementById('relief-status-banner');
+      const wInput = document.getElementById('relief-target-width');
+      const stepInput = document.getElementById('relief-stepover');
+      const targetSize = parseFloat(wInput ? wInput.value : 100) || 100;
+      const stepover = parseFloat(stepInput ? stepInput.value : 1.5) || 1.5;
+      const strategy = document.getElementById('relief-strategy')?.value || 'zigzag';
+      const toolType = document.getElementById('relief-tool-type')?.value || 'ball_end';
+      const controller = document.getElementById('relief-controller')?.value || 'grbl';
+
+      if (banner) {
+        banner.classList.remove('hidden');
+        banner.className = 'text-[10px] text-amber-300 text-center mt-2 flex items-center justify-center gap-1.5 bg-amber-950/40 border border-amber-500/40 rounded py-1.5 px-2 font-mono';
+        banner.innerHTML = `<i class="ph-bold ph-spinner animate-spin text-amber-400"></i> FreeCAD CAM (${strategy.toUpperCase()}) Computing 3D Toolpaths...`;
+      }
+
+      try {
+        const payload = {
+          preset: 'ganesh',
+          target_width: targetSize,
+          target_height: targetSize,
+          target_depth: 16.0,
+          stepover: stepover,
+          feed_rate: 1500.0,
+          origin_x: 60.0,
+          origin_y: 60.0,
+          strategy: strategy,
+          tool_type: toolType,
+          tool_diameter: 3.175,
+          controller: controller
+        };
+
+        const res = await fetch('/api/3d-relief/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `Server status ${res.status}`);
+        }
+
+        const data = await res.json();
+        apply3DReliefJobResult(data, "Lord Ganesh 3D Idol Relief");
+
+        if (banner) {
+          banner.className = 'text-[10px] text-emerald-300 text-center mt-2 flex items-center justify-center gap-1.5 bg-emerald-950/40 border border-emerald-500/40 rounded py-1.5 px-2 font-bold font-mono';
+          banner.innerHTML = `<i class="ph-bold ph-check-circle text-emerald-400"></i> 3D Ganesh Carve Ready - FreeCAD CAM (${data.total_points} Points)!`;
+        }
+
+      } catch (err) {
+        console.error("3D Relief generation error:", err);
+        if (banner) {
+          banner.className = 'text-[10px] text-rose-400 text-center mt-2 flex items-center justify-center gap-1.5 bg-rose-950/40 border border-rose-500/40 rounded py-1.5 px-2 font-mono';
+          banner.innerHTML = `<i class="ph-bold ph-warning-circle text-rose-400"></i> Error: ${err.message}`;
+        }
+      }
+    }
+
+    async function handle3DReliefCustomUpload(event) {
+      const fileInput = document.getElementById('stl-3d-relief-input');
+      const file = (event && event.target && event.target.files && event.target.files[0]) || (fileInput && fileInput.files && fileInput.files[0]);
+      if (!file) return;
+
+      const banner = document.getElementById('relief-status-banner');
+      const wInput = document.getElementById('relief-target-width');
+      const stepInput = document.getElementById('relief-stepover');
+      const targetSize = parseFloat(wInput ? wInput.value : 100) || 100;
+      const stepover = parseFloat(stepInput ? stepInput.value : 1.5) || 1.5;
+      const strategy = document.getElementById('relief-strategy')?.value || 'zigzag';
+      const toolType = document.getElementById('relief-tool-type')?.value || 'ball_end';
+      const controller = document.getElementById('relief-controller')?.value || 'grbl';
+
+      if (banner) {
+        banner.classList.remove('hidden');
+        banner.className = 'text-[10px] text-amber-300 text-center mt-2 flex items-center justify-center gap-1.5 bg-amber-950/40 border border-amber-500/40 rounded py-1.5 px-2 font-mono';
+        banner.innerHTML = `<i class="ph-bold ph-spinner animate-spin text-amber-400"></i> FreeCAD CAM Slicing: <span class="font-bold text-white">${file.name}</span>...`;
+      }
+
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('target_width', targetSize);
+        formData.append('target_height', targetSize);
+        formData.append('target_depth', 16.0);
+        formData.append('stepover', stepover);
+        formData.append('feed_rate', 1500.0);
+        formData.append('origin_x', 60.0);
+        formData.append('origin_y', 60.0);
+        formData.append('strategy', strategy);
+        formData.append('tool_type', toolType);
+        formData.append('tool_diameter', 3.175);
+        formData.append('controller', controller);
+
+        const res = await fetch('/api/3d-relief/upload', {
+          method: 'POST',
+          body: formData
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || `Upload failed with status ${res.status}`);
+        }
+
+        const data = await res.json();
+        apply3DReliefJobResult(data, file.name);
+
+        if (banner) {
+          banner.className = 'text-[10px] text-emerald-300 text-center mt-2 flex items-center justify-center gap-1.5 bg-emerald-950/40 border border-emerald-500/40 rounded py-1.5 px-2 font-bold font-mono';
+          banner.innerHTML = `<i class="ph-bold ph-check-circle text-emerald-400"></i> True 3D Carve Ready for ${file.name}!`;
+        }
+
+      } catch (err) {
+        console.error("Custom 3D Relief error:", err);
+        if (banner) {
+          banner.className = 'text-[10px] text-rose-400 text-center mt-2 flex items-center justify-center gap-1.5 bg-rose-950/40 border border-rose-500/40 rounded py-1.5 px-2 font-mono';
+          banner.innerHTML = `<i class="ph-bold ph-warning-circle text-rose-400"></i> Error: ${err.message}`;
+        }
+      } finally {
+        if (fileInput) fileInput.value = '';
+      }
+    }
+
+    function apply3DReliefJobResult(jobRecord, titleName) {
+      AppState.jobData = jobRecord;
+      AppState.currentJobId = jobRecord.job_id;
+
+      // Automatically switch to 3D View mode!
+      switchViewMode('3d');
+
+      // Clear any 2D flat extruded parts
+      if (AppState.three.partsGroup) {
+        while (AppState.three.partsGroup.children.length > 0) {
+          const obj = AppState.three.partsGroup.children[0];
+          AppState.three.partsGroup.remove(obj);
+          if (obj.geometry) obj.geometry.dispose();
+          if (obj.material) obj.material.dispose();
+        }
+      }
+
+      // Load and render the REAL 3D STL Mesh in Three.js
+      const stlUrl = jobRecord.stl_url || `/api/jobs/${jobRecord.job_id}/model.stl`;
+      const dims = jobRecord.dimensions || { width: 100, height: 100, depth: 16 };
+      render3DReliefMeshFromSTL(stlUrl, dims.width, dims.height, dims.depth, 60, 60);
+
+      // Render 3D surface toolpaths directly hugging the 3D idol contours
+      if (jobRecord.gcode_full) {
+        update3DToolpath(jobRecord.gcode_full);
+      }
+
+      // Update G-Code Preview Terminal
+      const terminal = document.getElementById('gcode-preview-terminal');
+      if (terminal) {
+        terminal.innerText = jobRecord.gcode_preview || (jobRecord.gcode_full ? jobRecord.gcode_full.slice(0, 2000) : '');
+      }
+
+      // Enable Download & GRBL streaming buttons
+      const btnDlGcode = document.getElementById('btn-download-gcode');
+      if (btnDlGcode) {
+        btnDlGcode.disabled = false;
+        btnDlGcode.classList.remove('opacity-40', 'cursor-not-allowed');
+      }
+      const btnStream = document.getElementById('btn-stream-grbl');
+      if (btnStream) {
+        btnStream.disabled = false;
+        btnStream.classList.remove('opacity-40', 'cursor-not-allowed');
+      }
+
+      // Update Safety Gate Badge to Unlocked
+      const topStatus = document.getElementById('safety-top-status');
+      const topIcon = document.getElementById('safety-top-icon');
+      if (topStatus) {
+        topStatus.innerText = "3D CARVE READY";
+        topStatus.className = "text-emerald-400 font-semibold";
+      }
+      if (topIcon) {
+        topIcon.className = "ph-bold ph-shield-check text-emerald-400";
+      }
+
+      // Automatically prime and run the 3D spindle simulation!
+      reset3DSimulation();
+      toggle3DSimulation();
+      console.log(`[PathForge 3D] True 3D relief carving loaded & simulation initiated for ${titleName}.`);
+    }
+  </script>
+</body>
+</html>

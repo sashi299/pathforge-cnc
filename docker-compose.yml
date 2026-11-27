@@ -1,0 +1,79 @@
+version: '3.8'
+
+services:
+  # ============================================================================
+  # Reverse Proxy & Load Balancer (Nginx) - Handles 2,000+ Concurrent Connections
+  # ============================================================================
+  nginx:
+    image: nginx:alpine
+    container_name: pathforge_nginx
+    restart: always
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - web
+    networks:
+      - pathforge_net
+
+  # ============================================================================
+  # High-Concurrency FastAPI Web Tier (Gunicorn + 4 Uvicorn Workers)
+  # ============================================================================
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pathforge_web
+    restart: always
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - RQ_QUEUE_NAME=cnc_nesting
+    volumes:
+      - ./output:/app/output
+    depends_on:
+      - redis
+    networks:
+      - pathforge_net
+    command: ["gunicorn", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000", "--timeout", "120", "backend.main:app"]
+
+  # ============================================================================
+  # High-Speed Redis Broker & Cache (Handles Pub/Sub and Job Queues)
+  # ============================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: pathforge_redis
+    restart: always
+    command: ["redis-server", "--maxmemory", "2gb", "--maxmemory-policy", "allkeys-lru", "--save", "60", "1"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - pathforge_net
+
+  # ============================================================================
+  # Distributed Worker Pool (Scalable: docker compose up --scale worker=8)
+  # ============================================================================
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: always
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - RQ_QUEUE_NAME=cnc_nesting
+    volumes:
+      - ./output:/app/output
+    depends_on:
+      - redis
+    networks:
+      - pathforge_net
+    command: ["python", "backend/worker.py", "--worker", "4"]
+
+networks:
+  pathforge_net:
+    driver: bridge
+
+volumes:
+  redis_data:

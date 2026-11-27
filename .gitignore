@@ -1,0 +1,33 @@
+# Python & Environment
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.env
+.venv/
+env/
+venv/
+ENV/
+
+# Output & Generated CAM files
+output/
+*.nc
+*.gcode
+*.log
+
+# Cloned third-party reference submodules
+ezdxf/
+freecad_repo/
+grbl/
+maker.js/
+paper.js/
+PathForge/
+
+# Testing & IDE
+.pytest_cache/
+.coverage
+htmlcov/
+.vscode/
+.idea/
+*.swp
+*.DS_Store
